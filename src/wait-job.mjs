@@ -12,6 +12,7 @@
  *   4 = canceled
  *   5 = blocked (needs Antigravity Brain decision or human escalation)
  *   6 = stale-activity warning (zero new events for --stale-warn duration; Codex is STILL RUNNING safely)
+ *   7 = detached (long remote training verified healthy in tmux & Codex session released to save quota; schedule timed SSH check-in!)
  */
 import fs from 'node:fs';
 import { getJobMetaPath, isPidAlive, readJob, readJobEvents } from './store.mjs';
@@ -101,6 +102,14 @@ function formatJobReport(job) {
     if (p.protocol_status) lines.push(`protocol_status: ${p.protocol_status}`);
     if (p.tmux_session) lines.push(`tmux_session: ${p.tmux_session}`);
     if (p.remote_log) lines.push(`remote_log: ${p.remote_log}`);
+    if (p.remote_exit_file || job.remote_exit_file) lines.push(`remote_exit_file: ${p.remote_exit_file || job.remote_exit_file}`);
+    if (job.estimated_min || p.estimated_min) lines.push(`estimated_min: ${job.estimated_min || p.estimated_min}`);
+    if (job.check_after_min || p.check_after_min) lines.push(`check_after_min: ${job.check_after_min || p.check_after_min}`);
+    if (job.next_check_at) lines.push(`next_check_at: ${job.next_check_at}`);
+    if (job.status === 'detached') {
+      const waitSec = Math.max(60, Math.round((job.check_after_min || p.check_after_min || 30) * 60));
+      lines.push(`NEXT_ACTION: Codex session released cleanly to save quota! Call Antigravity schedule(DurationSeconds=${waitSec}) to wake up and run a quick 0-Codex-quota SSH probe (tmux has-session + tail remote_log + remote_exit_file). Only invoke Codex again when training finishes, errors out, or needs intervention.`);
+    }
     if (p.blocker_reason) lines.push(`blocker_reason: ${p.blocker_reason}`);
     if (p.needs_human !== null && p.needs_human !== undefined) lines.push(`needs_human: ${p.needs_human}`);
     if (p.options?.length) {
@@ -149,6 +158,7 @@ async function main() {
       if (jobs.some(j => j.status === 'blocked')) process.exit(5);
       if (jobs.some(j => j.status === 'failed')) process.exit(3);
       if (jobs.some(j => j.status === 'canceled')) process.exit(4);
+      if (jobs.some(j => j.status === 'detached')) process.exit(7);
       process.exit(0);
     }
 

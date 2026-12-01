@@ -28,6 +28,13 @@ description: Plan multi-hour experiments as the Brain (Antigravity) and delegate
    - **多卡并行规范**：若远程服务器有多张 GPU 且 `next_runnable` 有多个无依赖步骤，可并行启动多个 `codex_start`，但必须在每个 `prompt` 中**显式分配互不冲突的 `CUDA_VISIBLE_DEVICES` 与独立 `tmux` 会话名**，然后用单条命令 `node ".../wait-job.mjs" <job1> <job2> --timeout 21600 --stale-warn 30m` 同时挂起等待。
    - 不要硬传模型覆盖或 `effort` 覆盖；留空即继承用户在设置与 `config.toml` 中配置的模型和推理强度。
 3. 拿到返回的 `wait_command` 后，用 `run_command`（`WaitMsBeforeAsync: 500`，`NotificationTimeoutSeconds: 1800`）挂起等待，然后停止调用其他工具等待自动唤醒。
+   - **远程长训练省额释放（`exit 7` / `DETACHED`）**：
+     - Codex 启动远程 `tmux` 并完成 1–2 分钟首轮健康校验后，会返回 `TMUX_SESSION`、`REMOTE_LOG`、`REMOTE_EXIT_FILE`、`ESTIMATED_MIN`、`CHECK_AFTER_MIN` 并主动释放自身会话（**避免 Codex 挂机盯屏狂烧额度**）。
+     - Antigravity 收到 `exit 7` 后：**①** 若计划里还有其他无依赖步骤可并行先派发；**②** 调用 `schedule(DurationSeconds = CHECK_AFTER_MIN * 60, Prompt = ...)` 在提示中写明 `plan_id / step_id / remote_target / tmux_session / remote_log / remote_exit_file / cwd`，然后结束本轮零消耗休眠。
+     - **定时唤醒后的零额度巡检**：Antigravity 直接跑一条 3 秒只读 `ssh` 命令检查 `tmux has-session`、`tail -n 20 <REMOTE_LOG>`、`cat <REMOTE_EXIT_FILE>` 与 `nvidia-smi`：
+       - 仍在健康训练 → 根据当前 epoch/step 速率重估剩余时间，调用 `plan_update_step(status="monitoring", next_check_at=..., estimated_min=...)` 刷新侧边栏倒计时，继续 `schedule` 休眠（**全程 0 Codex 额度**）；
+       - 报错/OOM/NaN 崩溃 → 立刻派发 `codex_start` 修复或进入步骤 3 分级决策；
+       - 已正常跑完（`tmux` 退出且退出码为 0）→ 派发一次简短的 `codex_start` 验收完整产物并回传结果，完成后更新步骤为 `done` 写入 `EXPERIMENT_JOURNAL.md` 并推进下一步。
    - 若超时通知（`exit 2`）或静默看门狗告警（`exit 6`）到达，表示 Codex 仍在后台安全运行：调用 `codex_log` 查看尾日志与 `remote_sessions`；若确认远程训练正常推进则继续 `wait_command`，若确认 SSH/GPU 卡死再介入处理。
    - **断电/重启后原地续管**：若先前任务因本地重启/断网异常中断，先检查原任务或计划步骤里记录的 `remote_sessions`（`tmux` 会话名），指示 Codex 先 `tmux has-session` / 查日志接管未完成训练，绝不盲目重训浪费算力。
 

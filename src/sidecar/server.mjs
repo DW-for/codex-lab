@@ -23,6 +23,7 @@ import {
 } from '../store.mjs';
 import { cancelCodexJob, getHealthInfo, handoffCodexJob } from '../runner.mjs';
 import { clearProviderCooldown, getEffectiveProviderRouting, runEnvironmentPreflight } from '../providers.mjs';
+import { checkForUpdates, getCachedUpdateState, performSelfUpdate } from '../updater.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const UI_HTML_PATH = path.join(__dirname, 'ui.html');
@@ -128,7 +129,7 @@ function buildOverview({ workspace = null, scope = 'all' } = {}) {
     for (const d of summary.pendingHumanDecisions) allDecisions.push(d);
   }
 
-  const jobCounts = { running: 0, done: 0, blocked: 0, failed: 0, canceled: 0 };
+  const jobCounts = { running: 0, detached: 0, done: 0, blocked: 0, failed: 0, canceled: 0 };
   const compactJobs = jobs.map(j => {
     if (Object.prototype.hasOwnProperty.call(jobCounts, j.status)) jobCounts[j.status] += 1;
     const elapsedSec = j.status === 'running'
@@ -149,6 +150,10 @@ function buildOverview({ workspace = null, scope = 'all' } = {}) {
       add_dirs: j.add_dirs || [],
       remote_target: j.remote_target || '',
       remote_sessions: j.remote_sessions || [],
+      remote_exit_file: j.remote_exit_file || null,
+      estimated_min: j.estimated_min || null,
+      check_after_min: j.check_after_min || null,
+      next_check_at: j.next_check_at || null,
       model: j.model,
       effort: j.effort,
       provider_id: j.provider_id || '',
@@ -182,8 +187,10 @@ function buildOverview({ workspace = null, scope = 'all' } = {}) {
     health,
     routing: health.routing,
     config: health.config,
+    update: getCachedUpdateState(),
     counts: {
       running: jobCounts.running,
+      detached: jobCounts.detached,
       done: jobCounts.done,
       blocked: jobCounts.blocked + jobCounts.failed,
       decisions: allDecisions.length,
@@ -287,6 +294,10 @@ export function startMonitorServer({ port, token } = {}) {
           'proxyBypass',
           'proxyOnlyForOfficial',
           'proxyForceHttp1',
+          'updateRepo',
+          'autoCheckUpdates',
+          'detachLongRemoteRuns',
+          'detachThresholdMin',
         ];
         const patch = {};
         for (const k of allowed) {
@@ -294,6 +305,24 @@ export function startMonitorServer({ port, token } = {}) {
         }
         const next = saveConfig(patch);
         return sendJson(res, 200, { ok: true, config: next, routing: getEffectiveProviderRouting() });
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/update/check') {
+        const update = checkForUpdates({ force: true });
+        return sendJson(res, 200, { ok: !update.error, update, error: update.error || null });
+      }
+
+      if (req.method === 'POST' && url.pathname === '/api/update/apply') {
+        const body = await readJsonBody(req);
+        const runningJobs = listJobs({ limit: 50 }).filter(j => j.status === 'running');
+        if (runningJobs.length > 0 && !body.force) {
+          return sendJson(res, 409, {
+            ok: false,
+            error: `当前有 ${runningJobs.length} 个 Codex 任务正在运行，请等任务结束后再一键更新（避免影响进行中的进程）。`,
+          });
+        }
+        const resUpd = performSelfUpdate();
+        return sendJson(res, 200, { ...resUpd, update: getCachedUpdateState() });
       }
 
       if (req.method === 'POST' && url.pathname === '/api/job/handoff') {
@@ -379,10 +408,17 @@ export function startMonitorServer({ port, token } = {}) {
       const addr = server.address();
       const actualPort = typeof addr === 'object' && addr ? addr.port : listenPort;
       process.stdout.write(`[codex-lab-sidecar] listening on ${BIND_HOST}:${actualPort}\n`);
+      // Non-blocking background update check (never slows down startup or UI polling)
+      const initTimer = setTimeout(() => {
+        try {
+          if (loadConfig().autoCheckUpdates !== false) checkForUpdates({ force: false });
+        } catch { /* ignore */ }
+      }, 4000);
+      initTimer.unref?.();
       resolve({
         server,
         port: actualPort,
-        close: () => new Promise(done => { server.closeAllConnections?.(); server.close(() => done()); }),
+        close: () => new Promise(done => { clearTimeout(initTimer); server.closeAllConnections?.(); server.close(() => done()); }),
       });
     });
   });

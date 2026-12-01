@@ -5,7 +5,7 @@ import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 
 export const PLUGIN_NAME = 'codex-lab';
-export const PLUGIN_VERSION = '1.3.0';
+export const PLUGIN_VERSION = '1.4.0';
 
 export function getDataRoot() {
   if (process.env.CODEX_LAB_DATA_DIR) {
@@ -82,6 +82,10 @@ export function loadConfig() {
     proxyBypass: 'localhost,127.0.0.1,::1',
     proxyOnlyForOfficial: true,
     proxyForceHttp1: false,
+    updateRepo: 'DW-for/codex-lab',
+    autoCheckUpdates: true,
+    detachLongRemoteRuns: true,
+    detachThresholdMin: 10,
   };
   const saved = safeReadJson(cfgPath, null);
   if (!saved) {
@@ -388,6 +392,7 @@ export function computePlanSummary(plan) {
     total: 0,
     pending: 0,
     running: 0,
+    monitoring: 0,
     done: 0,
     blocked: 0,
     skipped_human: 0,
@@ -532,6 +537,7 @@ export function syncWorkspacePlanFiles(plan) {
     const statusIcon = {
       done: '✅',
       running: '⏳',
+      monitoring: '⏰ 定时巡检中',
       blocked: '🚧',
       skipped_human: '⏭️ 待人工决策',
       failed: '❌',
@@ -544,7 +550,7 @@ export function syncWorkspacePlanFiles(plan) {
       `- **目标**：${plan.goal || '-'}`,
       `- **远程服务器**：${plan.remote_target || '本地授权目录'}`,
       `- **更新时间**：${plan.updated_at}`,
-      `- **总进度**：完成 ${summary.counts.done}/${summary.counts.total} | 运行中 ${summary.counts.running} | 阻塞 ${summary.counts.blocked} | 待人工拍板跳过 ${summary.counts.skipped_human} | 失败 ${summary.counts.failed}`,
+      `- **总进度**：完成 ${summary.counts.done}/${summary.counts.total} | 运行中 ${summary.counts.running} | 定时巡检中 ${summary.counts.monitoring || 0} | 阻塞 ${summary.counts.blocked} | 待人工拍板跳过 ${summary.counts.skipped_human} | 失败 ${summary.counts.failed}`,
       `- **跨轮总台账**：参见同目录 [EXPERIMENT_JOURNAL.md](./EXPERIMENT_JOURNAL.md)（只追加不覆盖）`,
       '',
       '| 步骤 | 任务名称 | 状态 | 依赖 | 远程 tmux | 最新任务 ID | 指标 / 备注 |',

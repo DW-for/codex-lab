@@ -16,9 +16,13 @@
    - `codex-lab` 会实时读取主账号 A（`OpenAI Official`）的 5 小时与每周剩余额度：额度充足时优先消耗 A；当剩余额度低于保留阈值，或 A 遇到模型高负载（`at capacity`）/额度耗尽（`429`/`usage_limit`/`quota`）时，自动保持**同一模型不变**切换到备用中转供应商 B 执行或续跑（含任务中途自动打包已执行命令、文件与远程 `tmux` 会话现场无感交接）；若全源均受限，按备用模型队列自动无感接力；重置/冷却结束后自动恢复优先用 A。
    - 如需手动指定某供应商/临时模型接手已中断任务，可调用 `codex_handoff(job_id, provider?, model?, extra_instructions?)`，不要把旧进度丢弃重头来过。
 
-## 3. 零轮询异步等待、动态调计划与静默看门狗
+## 3. 零轮询异步等待、远程省额定时巡检与动态调计划
 - 所有 `codex_start` / `codex_continue` / `codex_handoff` 调用都是异步立即返回的（绝不触发 180 秒 MCP 超时）。
 - 启动后，使用返回的 `wait_command` 通过 `run_command`（`WaitMsBeforeAsync: 500`）挂起等待，然后结束本轮等待系统自动唤醒——**严禁在循环中频繁轮询 `codex_status`**。
+- **远程长训练省额模式（`exit 7` / `DETACHED`）**：
+  - 当远程训练预计超过 10 分钟时，Codex 会在启动具名 `tmux`（含退出码落盘文件）并完成 1–2 分钟健康验证后，主动以 `CODEX_LAB_STATUS: DETACHED` 退出以释放 Codex 额度（`wait-job.mjs` 返回 `exit 7`，步骤自动标记为 `monitoring`）。
+  - Antigravity 收到 `exit 7` 后，**立即调用内置 `schedule(DurationSeconds = CHECK_AFTER_MIN * 60)` 设定一次性定时器**（休眠期间 0 Codex 额度消耗）。
+  - 定时唤醒后，Antigravity **先用一条轻量只读 `ssh` 命令直接巡检**（查 `tmux has-session`、日志尾部、退出码文件与 `nvidia-smi`，**不消耗 Codex 额度**）：仍在正常训练则用 `plan_update_step(status="monitoring", next_check_at=...)` 更新倒计时并再次 `schedule`；若发现异常或训练完成，再派发一次短任务给 Codex 修复或验收拉取产物！
 - 若 `wait-job.mjs` 以 `exit 6`（静默告警）或 `exit 2`（长超时）唤醒，说明 Codex 仍在后台安全运行；先调用 `codex_log` 检查远程 `tmux` / 尾日志，若确认正常训练则继续 `wait_command`，若确认卡死再中止或介入处理。
 - 执行过程中若需临时插入诊断或补充对照实验步骤，直接调用 `plan_add_steps` 动态加步，无需重建计划。
 - 启动多小时实验前，可先调用一次 `codex_health(workspace=...)` 确认沙箱、SSH 与供应商路由状态。

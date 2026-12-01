@@ -282,11 +282,13 @@ const TOOLS = [
         step_id: { type: 'string' },
         status: {
           type: 'string',
-          enum: ['pending', 'running', 'done', 'blocked', 'skipped_human', 'failed'],
+          enum: ['pending', 'running', 'monitoring', 'done', 'blocked', 'skipped_human', 'failed'],
         },
         job_id: { type: 'string' },
         metrics: { type: 'string', description: 'Observed quantitative metrics or artifact summary.' },
         decision_note: { type: 'string', description: 'Antigravity Brain decision or status note.' },
+        next_check_at: { type: 'string', description: 'Optional ISO timestamp for the next scheduled check-in when status=monitoring.' },
+        estimated_min: { type: 'integer', description: 'Optional estimated remaining minutes for a detached long remote run.' },
         human_question: {
           type: 'string',
           description: 'Question deferred to the human when status=skipped_human.',
@@ -460,6 +462,10 @@ function handleToolCall(name, args = {}) {
         cwd: j.cwd,
         remote_target: j.remote_target || null,
         remote_sessions: j.remote_sessions || [],
+        remote_exit_file: j.remote_exit_file || null,
+        estimated_min: j.estimated_min || null,
+        check_after_min: j.check_after_min || null,
+        next_check_at: j.next_check_at || null,
         plan_id: j.plan_id,
         step_id: j.step_id,
         elapsed_sec: j.status === 'running'
@@ -614,6 +620,8 @@ function handleToolCall(name, args = {}) {
       if (args.job_id !== undefined) step.job_id = args.job_id;
       if (args.metrics !== undefined) step.metrics = String(args.metrics);
       if (args.decision_note !== undefined) step.decision_note = String(args.decision_note);
+      if (args.next_check_at !== undefined) step.next_check_at = args.next_check_at ? String(args.next_check_at) : null;
+      if (args.estimated_min !== undefined) step.estimated_min = args.estimated_min ? Number(args.estimated_min) : null;
       if (args.human_question !== undefined) step.human_question = String(args.human_question);
       if (Array.isArray(args.human_options)) step.human_options = args.human_options.map(String);
       step.updated_at = new Date().toISOString();
@@ -682,6 +690,10 @@ function handleToolCall(name, args = {}) {
           'proxyBypass',
           'proxyOnlyForOfficial',
           'proxyForceHttp1',
+          'updateRepo',
+          'autoCheckUpdates',
+          'detachLongRemoteRuns',
+          'detachThresholdMin',
         ];
         const patch = {};
         for (const k of allowed) {

@@ -127,6 +127,7 @@
   /* Pills */
   .pill { display: inline-flex; align-items: center; gap: 3px; padding: 1.5px 6.5px; border-radius: 99px; font-size: 10.3px; font-weight: 600; white-space: nowrap; }
   .pill.running { background: var(--green-soft); color: var(--green); }
+  .pill.detached, .pill.monitoring { background: rgba(56,189,248,0.16); color: #38bdf8; }
   .pill.done { background: var(--accent-soft); color: var(--accent); }
   .pill.blocked, .pill.failed { background: var(--red-soft); color: var(--red); }
   .pill.skipped_human, .pill.failover { background: var(--amber-soft); color: var(--amber); }
@@ -135,16 +136,25 @@
   .pill.sandbox { background: var(--surface-2); color: var(--muted); font-family: var(--mono); font-size: 10px; }
   .pill.prov { background: rgba(50,196,141,0.12); color: var(--green); font-family: var(--mono); font-size: 10px; }
 
+  .update-banner {
+    display: none; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+    background: var(--accent-soft); border: 1px solid rgba(79,140,255,0.45);
+    border-radius: 8px; padding: 7px 10px; margin-bottom: 8px; font-size: 11.5px;
+  }
+  .update-banner.ready { background: var(--green-soft); border-color: rgba(50,196,141,0.45); }
+
   /* Progress Bar & Steps */
   .pbar { height: 6px; border-radius: 99px; background: var(--surface-2); overflow: hidden; display: flex; margin: 7px 0; }
   .pbar-seg.done { background: var(--accent); }
   .pbar-seg.run { background: var(--green); }
+  .pbar-seg.mon { background: #38bdf8; }
   .pbar-seg.skip { background: var(--amber); }
   .pbar-seg.blk { background: var(--red); }
   .steps { display: flex; flex-direction: column; gap: 5px; margin-top: 8px; }
   .step { background: var(--surface-2); border-radius: 7px; padding: 7px 9px; border-left: 3px solid var(--muted); }
   .step.done { border-left-color: var(--accent); }
   .step.running { border-left-color: var(--green); }
+  .step.monitoring { border-left-color: #38bdf8; }
   .step.blocked, .step.failed { border-left-color: var(--red); }
   .step.skipped_human { border-left-color: var(--amber); }
   .step-id { font-family: var(--mono); font-weight: 700; font-size: 11px; margin-right: 5px; }
@@ -213,13 +223,15 @@
     <div class="brand">
       <span id="liveDot" class="dot"></span>
       <span>Codex Lab</span>
-      <span id="verPill" class="pill sandbox">v1.3</span>
+      <span id="verPill" class="pill sandbox">v1.4</span>
     </div>
     <div class="controls">
       <button id="scopeBtn" class="btn">全部任务</button>
       <button id="refreshBtn" class="btn">刷新</button>
     </div>
   </div>
+
+  <div id="updateBanner" class="update-banner"></div>
 
   <div id="routeBar" class="route-bar">
     <div id="routeChain" class="route-chain">读取供应商路由...</div>
@@ -295,9 +307,18 @@
   }
 
   const STATUS_TEXT = {
-    running: '运行中', done: '已完成', blocked: '阻塞待决策',
+    running: '运行中', detached: '远程托管(省额)', monitoring: '定时巡检中', done: '已完成', blocked: '阻塞待决策',
     failed: '执行失败', canceled: '已中止', pending: '待执行', skipped_human: '已跳过(待人工)',
   };
+  let updatingPlugin = false;
+
+  function fmtCountdown(iso) {
+    if (!iso) return '';
+    const diffSec = Math.round((Date.parse(iso) - Date.now()) / 1000);
+    if (Number.isNaN(diffSec)) return '';
+    if (diffSec <= 0) return '已到巡检时间';
+    return fmtDur(diffSec) + '后巡检';
+  }
   const MODE_TEXT = { execute: '实验执行', review: '独立复查', plot: '论文绘图', paper_review: '论文盲审' };
 
   function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c])); }
@@ -427,10 +448,40 @@
     chainEl.innerHTML = `${modelTag} ${effTag} ${provHtml}`;
   }
 
+  function renderUpdateBanner() {
+    const el = document.getElementById('updateBanner');
+    const u = overview?.update;
+    if (!el || !u) { if (el) el.style.display = 'none'; return; }
+
+    if (u.needs_reload) {
+      el.className = 'update-banner ready';
+      el.style.display = 'flex';
+      el.innerHTML = `
+        <div>✅ 已更新至 <strong>v${esc(u.disk_version)}</strong>（当前运行 v${esc(u.current_version)}），请在 Plugins Manager 开关一次 Codex Lab 或重启 Antigravity 生效</div>
+      `;
+      return;
+    }
+
+    if (u.available) {
+      el.className = 'update-banner';
+      el.style.display = 'flex';
+      el.innerHTML = `
+        <div>🎉 发现新版本 <strong>v${esc(u.latest_version)}</strong> <span style="color:var(--muted);">(当前 v${esc(u.current_version)})</span></div>
+        <div style="display:flex;gap:5px;align-items:center;">
+          ${u.release_url ? `<a class="btn sm" style="text-decoration:none;" href="${esc(u.release_url)}" target="_blank" rel="noopener">更新说明</a>` : ''}
+          <button id="applyUpdateBtn" class="btn sm active" ${updatingPlugin ? 'disabled' : ''}>${updatingPlugin ? '正在更新...' : '一键更新'}</button>
+        </div>
+      `;
+      return;
+    }
+
+    el.style.display = 'none';
+  }
+
   function render() {
     if (!overview) return;
     const c = overview.counts || {};
-    document.getElementById('kRun').textContent = c.running || 0;
+    document.getElementById('kRun').textContent = (c.running || 0) + (c.detached || 0);
     document.getElementById('kDone').textContent = c.done || 0;
     document.getElementById('kBlk').textContent = c.blocked || 0;
     document.getElementById('kDec').textContent = c.decisions || 0;
@@ -440,9 +491,10 @@
 
     const dot = document.getElementById('liveDot');
     dot.className = c.running > 0 ? 'dot live' : (overview.health?.codex_ready ? 'dot ready' : 'dot err');
-    document.getElementById('verPill').textContent = overview.health?.codex_ready ? `v${overview.version || '1.2'}` : '未找到 Codex';
+    document.getElementById('verPill').textContent = overview.health?.codex_ready ? `v${overview.version || '1.4'}` : '未找到 Codex';
     document.getElementById('lastSync').textContent = '同步 ' + fmtTime(overview.server_time);
     updateFooter();
+    renderUpdateBanner();
     renderRouteBar();
     renderQuotaBar();
 
@@ -471,7 +523,7 @@
       return;
     }
     el.innerHTML = plans.map(p => {
-      const cnt = (p.summary && p.summary.counts) || { total: 1, done: 0, running: 0, skipped_human: 0, blocked: 0, failed: 0 };
+      const cnt = (p.summary && p.summary.counts) || { total: 1, done: 0, running: 0, monitoring: 0, skipped_human: 0, blocked: 0, failed: 0 };
       const tot = Math.max(1, cnt.total);
       const stepsHtml = (p.steps || []).map(s => `
         <div class="step ${esc(s.status)}">
@@ -479,6 +531,7 @@
             <div><span class="step-id">${esc(s.id)}</span><span>${esc(s.title)}</span></div>
             <span class="pill ${esc(s.status)}">${esc(STATUS_TEXT[s.status] || s.status)}</span>
           </div>
+          ${s.status === 'monitoring' && (s.next_check_at || s.estimated_min) ? `<div class="step-note" style="color:#38bdf8;">⏰ 省额定时巡检${s.next_check_at ? ` · ${esc(fmtCountdown(s.next_check_at))}` : ''}${s.estimated_min ? ` · 预计总时长 ~${esc(s.estimated_min)}m` : ''}</div>` : ''}
           ${s.metrics ? `<div class="step-note">📊 ${esc(s.metrics)}</div>` : ''}
           ${s.remote_sessions?.length ? `<div class="tmux-bar">${s.remote_sessions.map(rs => `<span class="pill sandbox">🖥️ tmux: ${esc(rs.session)}</span><button class="btn sm" data-copy-text="tmux attach -t ${esc(rs.session)}" data-copy-label="tmux attach 命令">复制 attach</button>`).join('')}</div>` : ''}
           ${s.human_question ? `<div class="step-note" style="color:var(--amber);">⚠️ 待拍板：${esc(s.human_question)}</div>` : ''}
@@ -499,6 +552,7 @@
         <div class="pbar">
           <div class="pbar-seg done" style="width:${(cnt.done/tot)*100}%"></div>
           <div class="pbar-seg run" style="width:${(cnt.running/tot)*100}%"></div>
+          <div class="pbar-seg mon" style="width:${((cnt.monitoring||0)/tot)*100}%"></div>
           <div class="pbar-seg skip" style="width:${(cnt.skipped_human/tot)*100}%"></div>
           <div class="pbar-seg blk" style="width:${((cnt.blocked+cnt.failed)/tot)*100}%"></div>
         </div>
@@ -534,12 +588,16 @@
       const tmuxPill = j.remote_sessions?.length
         ? `<span class="pill sandbox">🖥️ tmux:${esc(j.remote_sessions[j.remote_sessions.length - 1].session)}</span>`
         : '';
+      const checkPill = (j.status === 'detached' && j.next_check_at)
+        ? `<span class="pill detached">⏰ ${esc(fmtCountdown(j.next_check_at))}</span>`
+        : '';
 
       return `<div class="card clickable" data-open-job="${esc(j.job_id)}">
         <div class="row">
           <div class="title">${esc(j.title)}</div>
           <div style="display:flex;gap:5px;align-items:center;">
             ${stalePill}
+            ${checkPill}
             <span class="pill ${esc(j.status)}">${esc(STATUS_TEXT[j.status] || j.status)}</span>
             ${j.status !== 'running' ? `<button class="btn sm" data-del-job="${esc(j.job_id)}" title="删除此条记录">×</button>` : ''}
           </div>
@@ -726,6 +784,34 @@
             </label>
           </div>
         </div>
+        <div class="form-grid">
+          <div class="form-row" style="justify-content:center;">
+            <label style="display:flex;align-items:center;gap:6px;color:var(--text);margin-top:14px;">
+              <input type="checkbox" id="cfgDetachLong" ${cfg.detachLongRemoteRuns !== false ? 'checked' : ''} />
+              远程长训练省额模式（启动验证后释放 Codex，改由 Antigravity 定时巡检）
+            </label>
+          </div>
+          <div class="form-row">
+            <label>触发自动释放的预估时长阈值（分钟）</label>
+            <input type="number" id="cfgDetachMin" min="2" max="120" value="${esc(cfg.detachThresholdMin ?? 10)}" />
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="title" style="margin-bottom:8px;">🔄 插件版本与 GitHub 自动更新</div>
+        <div class="sub" style="margin:0 0 8px;">当前运行：<strong>v${esc(overview.version || '1.4.0')}</strong> · 最新版本：<strong>v${esc(overview.update?.latest_version || overview.version || '1.4.0')}</strong>${overview.update?.checked_at ? ` · 上次检查：${esc(fmtTime(overview.update.checked_at))}` : ''}</div>
+        <div class="form-row">
+          <label style="display:flex;align-items:center;gap:6px;color:var(--text);">
+            <input type="checkbox" id="cfgAutoUpdate" ${cfg.autoCheckUpdates !== false ? 'checked' : ''} />
+            启动侧边栏时自动检查 GitHub 新版本（${esc(cfg.updateRepo || 'DW-for/codex-lab')}）
+          </label>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button id="checkUpdateBtn" class="btn">立即检查更新</button>
+          ${overview.update?.available ? `<button id="applyUpdateBtnSettings" class="btn active" ${updatingPlugin ? 'disabled' : ''}>${updatingPlugin ? '正在更新...' : `一键更新至 v${esc(overview.update.latest_version)}`}</button>` : ''}
+        </div>
+        ${overview.update?.error ? `<div class="sub" style="color:var(--amber);margin-top:6px;">${esc(overview.update.error)}</div>` : ''}
       </div>
 
       <div class="card">
@@ -1007,6 +1093,24 @@
   document.getElementById('scopeBtn').addEventListener('click', () => { scope = scope === 'all' ? 'workspace' : 'all'; refresh(); });
   document.getElementById('refreshBtn').addEventListener('click', () => { settingsRendered = false; handoffEditing = false; refresh(); });
 
+  document.getElementById('updateBanner').addEventListener('click', async (e) => {
+    if (e.target.id === 'applyUpdateBtn' && !updatingPlugin) {
+      updatingPlugin = true;
+      renderUpdateBanner();
+      showToast('正在从 GitHub 下载并安装最新版本...');
+      try {
+        const res = await apiPost('/api/update/apply', {});
+        showToast(res.ok ? (res.message || '更新成功，请重载 Codex Lab 插件生效') : (res.error || '更新失败'));
+      } catch (err) {
+        showToast('更新请求失败: ' + (err?.message || err));
+      } finally {
+        updatingPlugin = false;
+        settingsRendered = false;
+        await refresh();
+      }
+    }
+  });
+
   document.getElementById('routeBar').addEventListener('click', async (e) => {
     if (e.target.id === 'resetCdTop') {
       await apiPost('/api/cooldown/reset', {});
@@ -1106,6 +1210,9 @@
         defaultSandbox: document.getElementById('cfgSandbox').value,
         staleWarnMin: Math.max(0, Math.min(240, Number(document.getElementById('cfgStaleWarn').value || 0))),
         enableLocalChangeAudit: document.getElementById('cfgLocalAudit').checked,
+        detachLongRemoteRuns: document.getElementById('cfgDetachLong').checked,
+        detachThresholdMin: Math.max(2, Math.min(120, Number(document.getElementById('cfgDetachMin').value || 10))),
+        autoCheckUpdates: document.getElementById('cfgAutoUpdate').checked,
         proxyUrl: document.getElementById('cfgProxyUrl').value.trim(),
         proxyBypass: document.getElementById('cfgProxyBypass').value.trim(),
         proxyOnlyForOfficial: document.getElementById('cfgProxyOfficialOnly').checked,
@@ -1115,6 +1222,35 @@
       settingsRendered = false; draftFallbacks = null;
       showToast(res.ok ? '设置已保存并立即生效' : (res.error || '保存失败'));
       await refresh(); return;
+    }
+    if (e.target.id === 'checkUpdateBtn') {
+      showToast('正在检查 GitHub 最新版本...');
+      const res = await apiPost('/api/update/check', {});
+      settingsRendered = false;
+      if (res?.update?.available) {
+        showToast(`发现新版本 v${res.update.latest_version}！`);
+      } else if (res?.error) {
+        showToast(res.error);
+      } else {
+        showToast(`当前已是最新版本 v${res?.update?.latest_version || overview?.version}`);
+      }
+      await refresh(); return;
+    }
+    if (e.target.id === 'applyUpdateBtnSettings' && !updatingPlugin) {
+      updatingPlugin = true;
+      renderSettings(document.getElementById('main'));
+      showToast('正在从 GitHub 下载并安装最新版本...');
+      try {
+        const res = await apiPost('/api/update/apply', {});
+        showToast(res.ok ? (res.message || '更新成功，请重载 Codex Lab 插件生效') : (res.error || '更新失败'));
+      } catch (err) {
+        showToast('更新请求失败: ' + (err?.message || err));
+      } finally {
+        updatingPlugin = false;
+        settingsRendered = false;
+        await refresh();
+      }
+      return;
     }
     if (e.target.id === 'resetAllCdBtn') {
       await apiPost('/api/cooldown/reset', {});

@@ -189,14 +189,22 @@ function mergeRemoteSessions(existing = [], incoming = []) {
   return Array.from(map.values()).slice(-10);
 }
 
-function buildPromptEnvelope({ mode, prompt, cwd, addDirs, remoteTarget, planId, stepId, isResume }) {
+function buildPromptEnvelope({ mode, prompt, cwd, addDirs, remoteTarget, planId, stepId, isResume, cfg = null }) {
   if (isResume) {
     return [
       '[ANTIGRAVITY BRAIN DECISION / FOLLOW-UP]',
       prompt,
       '',
-      'Reminder: When finishing this turn, end your response with either:',
+      'Reminder: When finishing this turn, end your response with one of:',
       'CODEX_LAB_STATUS: DONE',
+      'or (if a long remote training job is running healthily in tmux and you are releasing Codex to save quota):',
+      'CODEX_LAB_STATUS: DETACHED',
+      'TMUX_SESSION: <session_name>',
+      'REMOTE_LOG: <remote_log_path>',
+      'REMOTE_EXIT_FILE: <exit_code_file_path>',
+      'ESTIMATED_MIN: <integer_minutes>',
+      'CHECK_AFTER_MIN: <integer_minutes>',
+      'SUMMARY: <startup health status>',
       'or (if still blocked / needing decision):',
       'CODEX_LAB_STATUS: BLOCKED',
       'BLOCKER_REASON: <concise root cause>',
@@ -204,6 +212,9 @@ function buildPromptEnvelope({ mode, prompt, cwd, addDirs, remoteTarget, planId,
       'OPTIONS: <bulleted candidate options>',
     ].join('\n');
   }
+
+  const detachEnabled = cfg ? cfg.detachLongRemoteRuns !== false : true;
+  const detachThresholdMin = Math.max(2, Number(cfg?.detachThresholdMin ?? 10));
 
   const authorizedLocal = [cwd, ...addDirs].map(d => `- ${d}`).join('\n');
   const lines = [
@@ -224,7 +235,15 @@ function buildPromptEnvelope({ mode, prompt, cwd, addDirs, remoteTarget, planId,
           '- NON-INTERACTIVE SSH RULE (MANDATORY): Always pass `-o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o StrictHostKeyChecking=accept-new` (and if `~/.ssh/known_hosts` is read-only inside the local sandbox, pass `-o UserKnownHostsFile=/dev/null`) so SSH never hangs waiting on a host-key prompt.',
           '- If SSH fails immediately due to local Windows sandbox ACL denying read access to `~/.ssh` private keys (`Permission denied` on local key file), STOP immediately and emit `CODEX_LAB_STATUS: BLOCKED` with `BLOCKER_REASON: Local Windows workspace-write sandbox denied ~/.ssh key access` and `OPTIONS: Retry this remote step with sandbox="remote-ssh"`.',
           '- RESOURCE & REPRODUCIBILITY CHECK: Before launching multi-hour training, check `nvidia-smi` and `df -h`; never re-download existing large datasets/weights unnecessarily; record the exact command, random seed, and script/git hash at the top of the remote run log.',
-          '- ANTI-DISCONNECT RULE (MANDATORY for runs > 2 min): NEVER run multi-hour training in a bare foreground SSH command that dies on network blip. Always launch long remote jobs inside a named `tmux` session (e.g. `tmux new-session -d -s exp_<step> "python train.py 2>&1 | tee run.log"`) or `nohup ... > run.log 2>&1 &`, then monitor periodically via short SSH status checks until completion, and include `TMUX_SESSION:` and `REMOTE_LOG:` in your final summary.',
+          '- ANTI-DISCONNECT RULE (MANDATORY for runs > 2 min): NEVER run multi-hour training in a bare foreground SSH command that dies on network blip. Always launch long remote jobs inside a named `tmux` session that also persists its exit code to a file (e.g. `tmux new-session -d -s exp_<step> \'bash -lc "python train.py 2>&1 | tee run.log; echo ${PIPESTATUS[0]} > exit_code.txt"\'`).',
+          detachEnabled && mode === 'execute'
+            ? [
+                `- QUOTA-SAVING DETACH RULE (MANDATORY for remote runs estimated > ${detachThresholdMin} min):`,
+                '  DO NOT sit in a sleep/poll loop monitoring multi-hour training inside this Codex session (continuous polling wastes massive Codex quota!).',
+                '  Instead: (a) launch inside named `tmux` with log + exit-code file, (b) verify startup health for ONLY 1-2 minutes (no ImportError/CUDA OOM/NaN, GPU active, first steps progressing), (c) estimate total remaining runtime (`ESTIMATED_MIN`) and recommended next check-in time (`CHECK_AFTER_MIN`, typically 50-75% of estimated runtime or 30-60 min), then (d) IMMEDIATELY finish this turn with `CODEX_LAB_STATUS: DETACHED` so Antigravity schedules a zero-Codex-quota timer check-in!',
+                '  (Only wait to completion directly inside Codex if the remote job will finish within ' + detachThresholdMin + ' minutes OR the instructions explicitly ask you to verify/harvest an already-finished run.)',
+              ].join('\n')
+            : '- Monitor periodically via short SSH status checks until completion, and include `TMUX_SESSION:` and `REMOTE_LOG:` in your final summary.',
         ].join('\n')
       : '- No remote server specified for this task; operate only within the authorized local directories above.',
     '',
@@ -241,6 +260,14 @@ function buildPromptEnvelope({ mode, prompt, cwd, addDirs, remoteTarget, planId,
       '  When completed cleanly:',
       '  CODEX_LAB_STATUS: DONE',
       '  SUMMARY: <key results, metrics, created/updated files or remote paths>',
+      '  When a long remote training job is running healthily in tmux and releasing Codex to save quota:',
+      '  CODEX_LAB_STATUS: DETACHED',
+      '  TMUX_SESSION: <session_name>',
+      '  REMOTE_LOG: <remote_log_path>',
+      '  REMOTE_EXIT_FILE: <remote_exit_code_file_path>',
+      '  ESTIMATED_MIN: <integer minutes>',
+      '  CHECK_AFTER_MIN: <integer minutes>',
+      '  SUMMARY: <startup health check results, GPU status, initial loss/speed>',
       '  When blocked:',
       '  CODEX_LAB_STATUS: BLOCKED',
       '  BLOCKER_REASON: <exact failure or ambiguity>',
@@ -340,15 +367,18 @@ export function buildMidTaskHandoffPrompt(job, {
 
 export function parseStructuredOutcome(text) {
   const raw = String(text || '');
-  const statusMatches = [...raw.matchAll(/CODEX_LAB_STATUS:\s*(DONE|BLOCKED)\b/gi)];
+  const statusMatches = [...raw.matchAll(/CODEX_LAB_STATUS:\s*(DONE|BLOCKED|DETACHED)\b/gi)];
   const lastStatus = statusMatches.length ? statusMatches[statusMatches.length - 1][1].toUpperCase() : null;
 
   const reasonMatch = raw.match(/BLOCKER_REASON:\s*(.+)/i);
   const needsHumanMatch = raw.match(/NEEDS_HUMAN:\s*(true|false)/i);
   const tmuxMatch = raw.match(/TMUX_SESSION:\s*(.+)/i);
   const remoteLogMatch = raw.match(/REMOTE_LOG:\s*(.+)/i);
-  const summaryMatch = raw.match(/SUMMARY:\s*([\s\S]+?)(?:\n(?:CODEX_LAB_STATUS|BLOCKER_REASON|NEEDS_HUMAN|OPTIONS|TMUX_SESSION|REMOTE_LOG):|$)/i);
-  const optionsMatch = raw.match(/OPTIONS:\s*([\s\S]+?)(?:\n(?:CODEX_LAB_STATUS|BLOCKER_REASON|NEEDS_HUMAN|SUMMARY|TMUX_SESSION|REMOTE_LOG):|$)/i);
+  const remoteExitMatch = raw.match(/REMOTE_EXIT_FILE:\s*(.+)/i);
+  const estMinMatch = raw.match(/ESTIMATED_MIN:\s*(\d+(?:\.\d+)?)/i);
+  const checkAfterMatch = raw.match(/CHECK_AFTER_MIN:\s*(\d+(?:\.\d+)?)/i);
+  const summaryMatch = raw.match(/SUMMARY:\s*([\s\S]+?)(?:\n(?:CODEX_LAB_STATUS|BLOCKER_REASON|NEEDS_HUMAN|OPTIONS|TMUX_SESSION|REMOTE_LOG|REMOTE_EXIT_FILE|ESTIMATED_MIN|CHECK_AFTER_MIN):|$)/i);
+  const optionsMatch = raw.match(/OPTIONS:\s*([\s\S]+?)(?:\n(?:CODEX_LAB_STATUS|BLOCKER_REASON|NEEDS_HUMAN|SUMMARY|TMUX_SESSION|REMOTE_LOG|REMOTE_EXIT_FILE|ESTIMATED_MIN|CHECK_AFTER_MIN):|$)/i);
 
   let options = [];
   if (optionsMatch) {
@@ -366,6 +396,9 @@ export function parseStructuredOutcome(text) {
     summary: summaryMatch ? summaryMatch[1].trim() : null,
     tmux_session: tmuxMatch ? tmuxMatch[1].trim() : null,
     remote_log: remoteLogMatch ? remoteLogMatch[1].trim() : null,
+    remote_exit_file: remoteExitMatch ? remoteExitMatch[1].trim() : null,
+    estimated_min: estMinMatch ? Math.round(Number(estMinMatch[1])) : null,
+    check_after_min: checkAfterMatch ? Math.round(Number(checkAfterMatch[1])) : null,
     options,
   };
 }
@@ -458,19 +491,30 @@ function updateLinkedPlanStep(job) {
   }
   if (job.status === 'running') {
     step.status = 'running';
+  } else if (job.status === 'detached') {
+    step.status = 'monitoring';
+    if (job.estimated_min) step.estimated_min = job.estimated_min;
+    if (job.next_check_at) step.next_check_at = job.next_check_at;
+    if (job.remote_exit_file) step.remote_exit_file = job.remote_exit_file;
+    step.decision_note = job.parsed_outcome?.summary
+      ? job.parsed_outcome.summary.slice(0, 300)
+      : `远程 tmux 已启动并释放 Codex（省额模式），建议 ${job.check_after_min || 30} 分钟后定时巡检`;
   } else if (job.status === 'done') {
     step.status = 'done';
+    step.next_check_at = null;
     if (job.parsed_outcome?.summary) {
       step.metrics = job.parsed_outcome.summary.slice(0, 400);
     }
   } else if (job.status === 'blocked') {
     step.status = 'blocked';
+    step.next_check_at = null;
     step.decision_note = job.parsed_outcome?.blocker_reason || 'Codex reported BLOCKED';
     if (job.parsed_outcome?.options?.length) {
       step.human_options = job.parsed_outcome.options;
     }
   } else if (job.status === 'failed') {
     step.status = 'blocked';
+    step.next_check_at = null;
     step.decision_note = job.error || `Codex exited with code ${job.exit_code}`;
   }
   savePlan(plan);
@@ -1014,6 +1058,16 @@ function launchAttempt({
       job.status = 'blocked';
       job.last_activity = `[${provider.name}] 阻塞待决策: ${(parsed.blocker_reason || '').slice(0, 100)}`;
       recordProviderOutcome(provider.id, true);
+    } else if (parsed.protocol_status === 'DETACHED') {
+      job.status = 'detached';
+      const estMin = parsed.estimated_min || null;
+      const checkMin = Math.max(1, Math.round(parsed.check_after_min || (estMin ? Math.min(60, Math.max(10, estMin * 0.6)) : 30)));
+      job.estimated_min = estMin;
+      job.check_after_min = checkMin;
+      job.next_check_at = new Date(Date.now() + checkMin * 60000).toISOString();
+      job.remote_exit_file = parsed.remote_exit_file || null;
+      job.last_activity = `[${provider.name}] ⏰ 远程训练已托管释放（省额模式），建议 ${checkMin} 分钟后定时巡检`;
+      recordProviderOutcome(provider.id, true);
     } else if (code === 0 && !streamError && (turnCompleted || lastAgentMessage)) {
       job.status = 'done';
       job.last_activity = `[${provider.name}] 任务已完成`;
@@ -1136,6 +1190,7 @@ export function startCodexJob({
     planId,
     stepId,
     isResume: Boolean(resumeSessionId),
+    cfg,
   });
 
   const firstProv = attempts[0];
