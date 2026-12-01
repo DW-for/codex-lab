@@ -1,0 +1,11 @@
+node_modules/
+.DS_Store
+Thumbs.db
+*.log
+*.tmp
+.codex-lab-install.json
+runtime-homes/
+jobs/
+plans/
+config.json
+provider-state.json

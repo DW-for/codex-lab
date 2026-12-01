@@ -1,0 +1,23 @@
+{
+  "mcpServers": {
+    "codex_lab": {
+      "command": "node",
+      "args": [
+        "${PLUGIN_ROOT}/src/mcp-server.mjs"
+      ],
+      "tools": {
+        "codex_start": { "eager": true },
+        "codex_continue": { "eager": true },
+        "codex_handoff": { "eager": true },
+        "codex_status": { "eager": true },
+        "codex_log": { "eager": true },
+        "codex_cancel": { "eager": true },
+        "plan_create": { "eager": true },
+        "plan_add_steps": { "eager": true },
+        "plan_update_step": { "eager": true },
+        "plan_get": { "eager": true },
+        "codex_health": { "eager": true }
+      }
+    }
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "command": "node",
+  "args": [
+    "../../src/sidecar/server.mjs"
+  ],
+  "restart_policy": "always",
+  "display_name": "Codex Lab",
+  "description": "Antigravity（大脑）+ Codex（双手）长实验计划、实时任务流与待人工决策监控面板。",
+  "has_web_ui": true,
+  "agent_permissions": {
+    "allows_user_interactions": false
+  },
+  "ui_config": {
+    "display_name": "Codex Lab",
+    "views": [
+      {
+        "path": "/",
+        "entrypoint": "SIDECAR_UI_ENTRYPOINT_SIDEBAR",
+        "title": "Codex Lab"
+      },
+      {
+        "path": "/",
+        "entrypoint": "SIDECAR_UI_ENTRYPOINT_AUX_PANE",
+        "title": "Codex Lab"
+      }
+    ]
+  }
+}

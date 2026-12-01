@@ -1,0 +1,1165 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Codex Lab 监控台</title>
+<style>
+  :root {
+    --bg: #111318;
+    --surface: #181c24;
+    --surface-2: #1f2430;
+    --border: rgba(255,255,255,0.09);
+    --text: #e7ebf3;
+    --muted: #939eb2;
+    --accent: #4f8cff;
+    --accent-soft: rgba(79,140,255,0.14);
+    --green: #32c48d;
+    --green-soft: rgba(50,196,141,0.14);
+    --amber: #f59e0b;
+    --amber-soft: rgba(245,158,11,0.15);
+    --red: #f05252;
+    --red-soft: rgba(240,82,82,0.15);
+    --purple: #a78bfa;
+    --purple-soft: rgba(167,139,250,0.15);
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  }
+  [data-theme="light"] {
+    --bg: #f6f7fa;
+    --surface: #ffffff;
+    --surface-2: #eef1f6;
+    --border: rgba(15,23,42,0.1);
+    --text: #161b26;
+    --muted: #5c667a;
+    --accent: #2563eb;
+    --accent-soft: rgba(37,99,235,0.1);
+    --green: #059669;
+    --green-soft: rgba(5,150,105,0.1);
+    --amber: #d97706;
+    --amber-soft: rgba(217,119,6,0.12);
+    --red: #dc2626;
+    --red-soft: rgba(220,38,38,0.1);
+    --purple: #7c3aed;
+    --purple-soft: rgba(124,58,237,0.1);
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    background: var(--bg); color: var(--text);
+    font-family: var(--sans); font-size: 12.5px; line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { padding: 10px 12px 26px; max-width: 960px; margin: 0 auto; }
+
+  /* Header */
+  .header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+  .brand { display: flex; align-items: center; gap: 7px; font-weight: 700; font-size: 13.5px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex-shrink: 0; }
+  .dot.live { background: var(--green); box-shadow: 0 0 0 3px var(--green-soft); animation: pulse 1.8s infinite; }
+  .dot.ready { background: var(--accent); }
+  .dot.err { background: var(--red); }
+  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: .4; } }
+
+  .route-bar {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+    padding: 6px 9px; margin-bottom: 6px; font-size: 11.2px;
+    display: flex; align-items: center; justify-content: space-between; gap: 6px; flex-wrap: wrap;
+  }
+  .route-chain { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+
+  /* Account A Quota Strip */
+  .quota-bar {
+    background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+    padding: 6px 9px; margin-bottom: 9px; font-size: 11px;
+  }
+  .quota-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 5px; }
+  .q-track { height: 5px; border-radius: 99px; background: var(--surface-2); overflow: hidden; margin-top: 3px; }
+  .q-fill { height: 100%; border-radius: 99px; transition: width .25s; }
+  .q-fill.ok { background: var(--green); }
+  .q-fill.mid { background: var(--amber); }
+  .q-fill.low { background: var(--red); }
+
+  .controls { display: flex; align-items: center; gap: 5px; }
+  .btn {
+    background: var(--surface); color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; padding: 4px 8px; font-size: 11.3px; cursor: pointer;
+    transition: background .12s, border-color .12s;
+  }
+  .btn:hover { background: var(--surface-2); border-color: var(--accent); }
+  .btn.active { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+  .btn.warn { background: var(--amber-soft); color: var(--amber); border-color: rgba(245,158,11,0.4); }
+  .btn.danger { color: var(--red); border-color: rgba(240,82,82,0.35); background: var(--red-soft); }
+  .btn.danger:hover { background: var(--red); color: #fff; }
+  .btn.sm { padding: 2px 6px; font-size: 10.5px; }
+
+  /* KPI Grid */
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 9px; }
+  .kpi { background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 6px 7px; text-align: center; }
+  .kpi-num { font-size: 16.5px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .kpi-lbl { font-size: 10.5px; color: var(--muted); }
+  .kpi.k-run .kpi-num { color: var(--green); }
+  .kpi.k-done .kpi-num { color: var(--accent); }
+  .kpi.k-blk .kpi-num { color: var(--red); }
+  .kpi.k-dec .kpi-num { color: var(--amber); }
+
+  /* Tabs */
+  .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border); margin-bottom: 10px; overflow-x: auto; }
+  .tab {
+    background: none; border: none; border-bottom: 2px solid transparent;
+    color: var(--muted); padding: 6px 8px; font-size: 11.8px; font-weight: 600;
+    cursor: pointer; display: flex; align-items: center; gap: 4px; white-space: nowrap;
+  }
+  .tab:hover { color: var(--text); }
+  .tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+  .badge { font-size: 10px; padding: 1px 5px; border-radius: 99px; background: var(--surface-2); color: var(--muted); font-variant-numeric: tabular-nums; }
+  .tab.active .badge { background: var(--accent-soft); color: var(--accent); }
+  .badge.warn { background: var(--amber-soft); color: var(--amber); }
+
+  /* Cards */
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 10px 11px; margin-bottom: 8px; }
+  .card.clickable { cursor: pointer; transition: border-color .12s; }
+  .card.clickable:hover { border-color: var(--accent); }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 7px; }
+  .title { font-weight: 650; font-size: 12.4px; word-break: break-word; }
+  .sub { font-size: 11px; color: var(--muted); margin-top: 3px; word-break: break-all; }
+
+  /* Pills */
+  .pill { display: inline-flex; align-items: center; gap: 3px; padding: 1.5px 6.5px; border-radius: 99px; font-size: 10.3px; font-weight: 600; white-space: nowrap; }
+  .pill.running { background: var(--green-soft); color: var(--green); }
+  .pill.done { background: var(--accent-soft); color: var(--accent); }
+  .pill.blocked, .pill.failed { background: var(--red-soft); color: var(--red); }
+  .pill.skipped_human, .pill.failover { background: var(--amber-soft); color: var(--amber); }
+  .pill.pending, .pill.canceled { background: var(--surface-2); color: var(--muted); }
+  .pill.mode { background: var(--purple-soft); color: var(--purple); }
+  .pill.sandbox { background: var(--surface-2); color: var(--muted); font-family: var(--mono); font-size: 10px; }
+  .pill.prov { background: rgba(50,196,141,0.12); color: var(--green); font-family: var(--mono); font-size: 10px; }
+
+  /* Progress Bar & Steps */
+  .pbar { height: 6px; border-radius: 99px; background: var(--surface-2); overflow: hidden; display: flex; margin: 7px 0; }
+  .pbar-seg.done { background: var(--accent); }
+  .pbar-seg.run { background: var(--green); }
+  .pbar-seg.skip { background: var(--amber); }
+  .pbar-seg.blk { background: var(--red); }
+  .steps { display: flex; flex-direction: column; gap: 5px; margin-top: 8px; }
+  .step { background: var(--surface-2); border-radius: 7px; padding: 7px 9px; border-left: 3px solid var(--muted); }
+  .step.done { border-left-color: var(--accent); }
+  .step.running { border-left-color: var(--green); }
+  .step.blocked, .step.failed { border-left-color: var(--red); }
+  .step.skipped_human { border-left-color: var(--amber); }
+  .step-id { font-family: var(--mono); font-weight: 700; font-size: 11px; margin-right: 5px; }
+  .step-note { font-size: 11px; color: var(--muted); margin-top: 3px; white-space: pre-wrap; }
+  .step-link { font-size: 11px; color: var(--accent); background: none; border: none; padding: 0; cursor: pointer; text-decoration: underline; margin-top: 3px; }
+
+  /* Detail & Logs */
+  .meta-box { background: var(--surface-2); border-radius: 7px; padding: 8px 9px; margin-bottom: 8px; font-size: 11px; font-family: var(--mono); word-break: break-all; }
+  .meta-line { margin: 2px 0; }
+  .meta-k { color: var(--muted); }
+  .sec-title { font-size: 11px; font-weight: 700; letter-spacing: .03em; color: var(--muted); margin: 10px 0 5px; }
+  .log-box { background: var(--surface); border: 1px solid var(--border); border-radius: 7px; padding: 8px; max-height: 260px; overflow-y: auto; font-family: var(--mono); font-size: 11px; }
+  .ev { padding: 4px 0; border-bottom: 1px dashed var(--border); word-break: break-word; }
+  .ev:last-child { border-bottom: none; }
+  .ev-ts { color: var(--muted); font-size: 10px; margin-right: 5px; }
+  .ev-cmd { color: var(--accent); }
+  .ev-err { color: var(--red); }
+  .ev-fo { color: var(--amber); font-weight: 600; }
+  .ev-msg { color: var(--text); white-space: pre-wrap; }
+  .result-box { background: var(--surface); border: 1px solid var(--border); border-radius: 7px; padding: 9px; white-space: pre-wrap; word-break: break-word; max-height: 320px; overflow-y: auto; font-size: 12px; }
+
+  .handoff-box {
+    background: var(--accent-soft); border: 1px solid rgba(79,140,255,0.35);
+    border-radius: 8px; padding: 9px 10px; margin-bottom: 9px;
+  }
+
+  /* Artifact Gallery */
+  .gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 8px; }
+  .thumb { background: var(--surface-2); border: 1px solid var(--border); border-radius: 7px; overflow: hidden; display: flex; flex-direction: column; }
+  .thumb:hover { border-color: var(--accent); }
+  .thumb img { width: 100%; height: 92px; object-fit: contain; background: #0c0e12; display: block; cursor: pointer; }
+  .thumb-pdf { height: 92px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; background: rgba(79,140,255,0.08); color: var(--accent); text-decoration: none; font-weight: 600; font-size: 11.5px; }
+  .thumb-cap { padding: 4px 6px 2px; font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .thumb-acts { display: flex; gap: 4px; padding: 3px 6px 5px; }
+  .change-list { background: var(--surface-2); border-radius: 7px; padding: 7px 9px; font-family: var(--mono); font-size: 11px; max-height: 160px; overflow-y: auto; }
+  .change-row { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; border-bottom: 1px dashed var(--border); }
+  .change-row:last-child { border-bottom: none; }
+  .change-add { color: var(--green); font-weight: 600; }
+  .change-mod { color: var(--accent); font-weight: 600; }
+  .tmux-bar { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin-top: 4px; }
+
+  /* Settings Form */
+  .form-row { display: flex; flex-direction: column; gap: 4px; margin-bottom: 9px; }
+  .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  label { font-size: 11.2px; color: var(--muted); font-weight: 600; }
+  input[type="text"], input[type="number"], select {
+    background: var(--surface-2); color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; padding: 5px 8px; font-size: 12px; font-family: inherit; width: 100%;
+  }
+  .prov-item { display: flex; align-items: center; justify-content: space-between; gap: 6px; background: var(--surface-2); border-radius: 7px; padding: 7px 8px; margin-bottom: 5px; }
+  .check-row { display: flex; align-items: flex-start; gap: 6px; padding: 5px 7px; background: var(--surface-2); border-radius: 6px; margin-bottom: 5px; font-size: 11.3px; }
+  .empty { text-align: center; color: var(--muted); padding: 26px 12px; background: var(--surface); border: 1px dashed var(--border); border-radius: 9px; }
+  .footer { margin-top: 12px; font-size: 10.5px; color: var(--muted); display: flex; justify-content: space-between; }
+
+  .modal { position: fixed; inset: 0; background: rgba(0,0,0,0.8); z-index: 999; display: none; align-items: center; justify-content: center; flex-direction: column; padding: 16px; }
+  .modal.open { display: flex; }
+  .modal img { max-width: 95%; max-height: 82vh; border-radius: 8px; background: #fff; }
+  .modal-bar { margin-top: 10px; display: flex; gap: 10px; align-items: center; color: #fff; font-size: 12px; }
+  .toast { position: fixed; bottom: 12px; right: 12px; background: var(--accent); color: #fff; padding: 6px 11px; border-radius: 6px; font-size: 11.5px; opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 1000; }
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="header">
+    <div class="brand">
+      <span id="liveDot" class="dot"></span>
+      <span>Codex Lab</span>
+      <span id="verPill" class="pill sandbox">v1.3</span>
+    </div>
+    <div class="controls">
+      <button id="scopeBtn" class="btn">全部任务</button>
+      <button id="refreshBtn" class="btn">刷新</button>
+    </div>
+  </div>
+
+  <div id="routeBar" class="route-bar">
+    <div id="routeChain" class="route-chain">读取供应商路由...</div>
+    <div id="routeActions"></div>
+  </div>
+
+  <div id="quotaBar" class="quota-bar" style="display:none;"></div>
+
+  <div class="kpis">
+    <div class="kpi k-run"><div id="kRun" class="kpi-num">0</div><div class="kpi-lbl">运行中</div></div>
+    <div class="kpi k-done"><div id="kDone" class="kpi-num">0</div><div class="kpi-lbl">已完成</div></div>
+    <div class="kpi k-blk"><div id="kBlk" class="kpi-num">0</div><div class="kpi-lbl">阻塞/失败</div></div>
+    <div class="kpi k-dec"><div id="kDec" class="kpi-num">0</div><div class="kpi-lbl">待拍板</div></div>
+  </div>
+
+  <div id="tabsBar" class="tabs">
+    <button class="tab active" data-tab="plans">实验计划 <span id="bPlans" class="badge">0</span></button>
+    <button class="tab" data-tab="jobs">实时任务 <span id="bJobs" class="badge">0</span></button>
+    <button class="tab" data-tab="decisions">待决策 <span id="bDec" class="badge warn">0</span></button>
+    <button class="tab" data-tab="settings">设置与容灾</button>
+  </div>
+
+  <div id="main"></div>
+
+  <div class="footer">
+    <span id="wsLabel">视角：全部</span>
+    <span id="lastSync">-</span>
+  </div>
+</div>
+
+<div id="imgModal" class="modal">
+  <img id="modalImg" src="" alt="preview" />
+  <div class="modal-bar">
+    <span id="modalCap"></span>
+    <button id="modalClose" class="btn">关闭</button>
+  </div>
+</div>
+<div id="toast" class="toast"></div>
+
+<script>
+(function () {
+  const params = new URLSearchParams(window.location.search);
+  const token = params.get('token') || '';
+  let currentWorkspace = params.get('workspace') || '';
+  let scope = 'all';
+  let activeTab = 'plans';
+  let selectedJobId = null;
+  let overview = null;
+  let selectedJobDetail = null;
+  let preflightResult = null;
+  let settingsRendered = false;
+  let draftFallbacks = null;
+  let handoffEditing = false;
+  let renderedDetailJobId = null;
+  let renderedDetailSig = '';
+  let isPointerDown = false;
+  let deferredDetailRender = false;
+  let compactEventStream = (() => {
+    try {
+      const saved = window.localStorage.getItem('codex_lab_compact_events');
+      return saved === null ? true : saved === '1';
+    } catch { return true; }
+  })();
+  const COMPACT_EVENT_KINDS = new Set(['message', 'failover', 'error', 'warn']);
+
+  function hasActiveSelectionInMain() {
+    try {
+      const sel = window.getSelection();
+      if (!sel || sel.isCollapsed || !sel.toString()) return false;
+      const mainEl = document.getElementById('main');
+      return Boolean(mainEl && ((sel.anchorNode && mainEl.contains(sel.anchorNode)) || (sel.focusNode && mainEl.contains(sel.focusNode))));
+    } catch { return false; }
+  }
+
+  const STATUS_TEXT = {
+    running: '运行中', done: '已完成', blocked: '阻塞待决策',
+    failed: '执行失败', canceled: '已中止', pending: '待执行', skipped_human: '已跳过(待人工)',
+  };
+  const MODE_TEXT = { execute: '实验执行', review: '独立复查', plot: '论文绘图', paper_review: '论文盲审' };
+
+  function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c])); }
+  function fmtDur(sec) {
+    sec = Math.max(0, Math.floor(Number(sec) || 0));
+    if (sec < 60) return sec + 's';
+    const m = Math.floor(sec / 60), s = sec % 60;
+    if (m < 60) return m + 'm ' + s + 's';
+    const h = Math.floor(m / 60), rm = m % 60;
+    if (h < 48) return h + 'h ' + rm + 'm';
+    return Math.floor(h / 24) + '天 ' + (h % 24) + 'h';
+  }
+  function fmtNum(n) { n = Number(n)||0; if (n>=1e6) return (n/1e6).toFixed(1)+'M'; if (n>=1e3) return (n/1e3).toFixed(1)+'K'; return String(n); }
+  function fmtTokens(u) {
+    if (!u) return '';
+    const inp = u.input_tokens || 0, cached = u.cached_input_tokens || 0, out = u.output_tokens || 0;
+    const pct = inp > 0 ? Math.round((cached / inp) * 100) : 0;
+    return `in ${fmtNum(inp)} (${pct}%缓存) · out ${fmtNum(out)}`;
+  }
+  function fmtTime(iso) { if (!iso) return '-'; try { return new Date(iso).toLocaleTimeString('zh-CN', { hour12: false }); } catch { return iso; } }
+  function showToast(msg) { const el = document.getElementById('toast'); el.textContent = msg; el.classList.add('show'); setTimeout(() => el.classList.remove('show'), 2400); }
+  function artifactUrl(jobId, idx) { const b = `/api/artifact?job_id=${encodeURIComponent(jobId)}&index=${idx}`; return token ? `${b}&token=${encodeURIComponent(token)}` : b; }
+
+  function applyTheme(vars) {
+    if (!vars || typeof vars !== 'object') return;
+    const bg = vars['--background'] || vars['--vscode-sideBar-background'] || vars['--editor-background'] || '';
+    const m = /^#([0-9a-f]{6})/i.exec(bg.trim());
+    if (m) {
+      const h = m[1];
+      const lum = (0.299*parseInt(h.slice(0,2),16) + 0.587*parseInt(h.slice(2,4),16) + 0.114*parseInt(h.slice(4,6),16)) / 255;
+      document.documentElement.dataset.theme = lum > 0.55 ? 'light' : 'dark';
+    }
+  }
+  window.addEventListener('message', (e) => {
+    const d = e && e.data;
+    if (!d || typeof d !== 'object') return;
+    if (d.type === 'theme-change') applyTheme(d.payload && d.payload.cssVariables);
+    if (d.type === 'workspace-change') {
+      const uris = d.payload && d.payload.workspaceUris;
+      if (Array.isArray(uris) && uris.length > 0) {
+        currentWorkspace = String(uris[0] || '');
+        updateFooter();
+        if (scope === 'workspace') refresh();
+      }
+    }
+  });
+
+  function headers() { const h = { 'Content-Type': 'application/json' }; if (token) h['X-Sidecar-Token'] = token; return h; }
+  async function apiGet(p) { const sep = p.includes('?') ? '&' : '?'; return (await fetch(token ? `${p}${sep}token=${encodeURIComponent(token)}` : p, { headers: headers() })).json(); }
+  async function apiPost(p, body) { return (await fetch(token ? `${p}?token=${encodeURIComponent(token)}` : p, { method: 'POST', headers: headers(), body: JSON.stringify(body || {}) })).json(); }
+
+  function updateFooter() {
+    const wsShort = currentWorkspace ? currentWorkspace.replace(/^file:\/\/\/?/i, '').split(/[\\/]/).filter(Boolean).pop() : '';
+    document.getElementById('wsLabel').textContent = scope === 'workspace' && wsShort ? `工作区：${wsShort}` : `视角：全部任务${wsShort ? `（当前：${wsShort}）` : ''}`;
+    const btn = document.getElementById('scopeBtn');
+    btn.textContent = scope === 'workspace' ? '当前工作区' : '全部任务';
+    btn.classList.toggle('active', scope === 'workspace');
+  }
+
+  function renderQuotaBar() {
+    const el = document.getElementById('quotaBar');
+    const q = overview?.routing?.account_a_quota;
+    if (!q || !q.available) { el.style.display = 'none'; return; }
+    el.style.display = 'block';
+
+    const w5 = q.primary_5h;
+    const ww = q.secondary_weekly;
+    const cls = (pct, res) => pct <= res ? 'low' : (pct <= Math.max(25, res * 2) ? 'mid' : 'ok');
+    const w5Rem = w5 ? w5.remaining_percent : 100;
+    const wwRem = ww ? ww.remaining_percent : 100;
+
+    const ageText = q.observed_age_sec !== undefined ? `观测于 ${fmtDur(q.observed_age_sec)}前` : '';
+    const statusBadge = q.low_quota_triggered
+      ? `<span class="pill failover">⚡ 低于保留线 → 自动直走备用 B</span>`
+      : `<span class="pill prov">额度充足 · 优先消耗 A (${esc((q.plan_type || 'plus').toUpperCase())})</span>`;
+
+    el.innerHTML = `
+      <div class="row">
+        <div style="font-weight:600;">主账号 A 实时额度 ${ageText ? `<span style="font-weight:400;font-size:10.5px;color:var(--muted);">(${esc(ageText)})</span>` : ''}</div>
+        ${statusBadge}
+      </div>
+      <div class="quota-grid">
+        <div>
+          <div class="row"><span>5 小时剩余 <strong>${w5Rem}%</strong></span><span style="color:var(--muted);">${w5?.window_reset_passed ? '已重置' : (w5?.resets_in_sec ? fmtDur(w5.resets_in_sec) + '重置' : '-')}</span></div>
+          <div class="q-track"><div class="q-fill ${cls(w5Rem, q.reserve_primary_pct)}" style="width:${w5Rem}%"></div></div>
+        </div>
+        <div>
+          <div class="row"><span>每周剩余 <strong>${wwRem}%</strong></span><span style="color:var(--muted);">${ww?.window_reset_passed ? '已重置' : (ww?.resets_in_sec ? fmtDur(ww.resets_in_sec) + '重置' : '-')}</span></div>
+          <div class="q-track"><div class="q-fill ${cls(wwRem, q.reserve_weekly_pct)}" style="width:${wwRem}%"></div></div>
+        </div>
+      </div>
+    `;
+  }
+
+  function renderRouteBar() {
+    if (!overview || !overview.routing) return;
+    const r = overview.routing, h = overview.health || {};
+    const chainEl = document.getElementById('routeChain');
+    const actEl = document.getElementById('routeActions');
+    const pri = r.primary;
+    const q = r.account_a_quota;
+    const modelTag = `<span class="pill mode">${esc(h.effective_model || '-')}</span>`;
+    const effTag = `<span class="pill sandbox">effort: ${esc(h.effective_effort || 'inherit')}</span>`;
+    let provHtml = '';
+
+    if (pri) {
+      if (pri.cooldown) {
+        const remMin = Math.max(1, Math.ceil(pri.cooldown.remaining_sec / 60));
+        const fbName = r.fallbacks?.[0]?.name || '无备用';
+        provHtml = `<span class="pill failover">⚡ A(${esc(pri.name)}) ${pri.cooldown.reason_type === 'quota' ? '限额冷却' : '高负载冷却'} ${remMin}m → B(${esc(fbName)})</span>`;
+        actEl.innerHTML = `<button id="resetCdTop" class="btn sm warn">恢复用 A</button>`;
+      } else if (pri.is_official && r.failover_enabled && r.fallbacks?.length && q?.available && q.low_quota_triggered) {
+        const fbName = r.fallbacks[0].name;
+        provHtml = `<span class="pill failover">⚡ A(${esc(pri.name)}) 低额度直切 → B(${esc(fbName)})</span>`;
+        actEl.innerHTML = '';
+      } else {
+        const fbStr = r.failover_enabled && r.fallbacks?.length
+          ? ` → 备用: ${r.fallbacks.map(f => esc(f.name)).join(' → ')}`
+          : ' (容灾已关)';
+        provHtml = `<span class="pill prov">主: ${esc(pri.name)}</span><span style="color:var(--muted);">${fbStr}</span>`;
+        actEl.innerHTML = '';
+      }
+    } else {
+      provHtml = `<span class="pill sandbox">${esc(r.live_toml?.provider_display_name || 'Local ~/.codex')}</span>`;
+      actEl.innerHTML = '';
+    }
+    chainEl.innerHTML = `${modelTag} ${effTag} ${provHtml}`;
+  }
+
+  function render() {
+    if (!overview) return;
+    const c = overview.counts || {};
+    document.getElementById('kRun').textContent = c.running || 0;
+    document.getElementById('kDone').textContent = c.done || 0;
+    document.getElementById('kBlk').textContent = c.blocked || 0;
+    document.getElementById('kDec').textContent = c.decisions || 0;
+    document.getElementById('bPlans').textContent = (overview.plans || []).length;
+    document.getElementById('bJobs').textContent = (overview.jobs || []).length;
+    document.getElementById('bDec').textContent = (overview.decisions || []).length;
+
+    const dot = document.getElementById('liveDot');
+    dot.className = c.running > 0 ? 'dot live' : (overview.health?.codex_ready ? 'dot ready' : 'dot err');
+    document.getElementById('verPill').textContent = overview.health?.codex_ready ? `v${overview.version || '1.2'}` : '未找到 Codex';
+    document.getElementById('lastSync').textContent = '同步 ' + fmtTime(overview.server_time);
+    updateFooter();
+    renderRouteBar();
+    renderQuotaBar();
+
+    const main = document.getElementById('main');
+    if (selectedJobId && selectedJobDetail) {
+      if (handoffEditing || isPointerDown || hasActiveSelectionInMain()) {
+        deferredDetailRender = true;
+        return;
+      }
+      renderJobDetail(main, selectedJobDetail);
+      return;
+    }
+
+    renderedDetailJobId = null;
+    renderedDetailSig = '';
+    if (isPointerDown) return;
+    if (activeTab === 'plans') { settingsRendered = false; renderPlans(main, overview.plans || []); }
+    else if (activeTab === 'jobs') { settingsRendered = false; renderJobs(main, overview.jobs || []); }
+    else if (activeTab === 'decisions') { settingsRendered = false; renderDecisions(main, overview.decisions || []); }
+    else if (!settingsRendered) { renderSettings(main); settingsRendered = true; }
+  }
+
+  function renderPlans(el, plans) {
+    if (!plans.length) {
+      el.innerHTML = `<div class="empty"><div style="font-weight:600;margin-bottom:4px;">暂无实验计划</div><div>在 Antigravity 中制定多小时实验计划后，进度条、远程 tmux 状态与每步指标会自动显示在这里。</div></div>`;
+      return;
+    }
+    el.innerHTML = plans.map(p => {
+      const cnt = (p.summary && p.summary.counts) || { total: 1, done: 0, running: 0, skipped_human: 0, blocked: 0, failed: 0 };
+      const tot = Math.max(1, cnt.total);
+      const stepsHtml = (p.steps || []).map(s => `
+        <div class="step ${esc(s.status)}">
+          <div class="row">
+            <div><span class="step-id">${esc(s.id)}</span><span>${esc(s.title)}</span></div>
+            <span class="pill ${esc(s.status)}">${esc(STATUS_TEXT[s.status] || s.status)}</span>
+          </div>
+          ${s.metrics ? `<div class="step-note">📊 ${esc(s.metrics)}</div>` : ''}
+          ${s.remote_sessions?.length ? `<div class="tmux-bar">${s.remote_sessions.map(rs => `<span class="pill sandbox">🖥️ tmux: ${esc(rs.session)}</span><button class="btn sm" data-copy-text="tmux attach -t ${esc(rs.session)}" data-copy-label="tmux attach 命令">复制 attach</button>`).join('')}</div>` : ''}
+          ${s.human_question ? `<div class="step-note" style="color:var(--amber);">⚠️ 待拍板：${esc(s.human_question)}</div>` : ''}
+          ${s.decision_note && !s.human_question ? `<div class="step-note">📝 ${esc(s.decision_note)}</div>` : ''}
+          ${s.job_id ? `<button class="step-link" data-open-job="${esc(s.job_id)}">查看关联 Codex 任务 (${esc(s.job_id)}) →</button>` : ''}
+        </div>
+      `).join('');
+
+      return `<div class="card">
+        <div class="row">
+          <div class="title">${esc(p.title)}</div>
+          <div style="display:flex;gap:5px;align-items:center;">
+            <span class="pill sandbox">${cnt.done}/${cnt.total} 完成</span>
+            <button class="btn sm" data-del-plan="${esc(p.plan_id)}">删除</button>
+          </div>
+        </div>
+        <div class="sub">📁 ${esc(p.workspace)}${p.remote_target ? ` &nbsp;|&nbsp; 🖥️ ${esc(p.remote_target)}` : ''}</div>
+        <div class="pbar">
+          <div class="pbar-seg done" style="width:${(cnt.done/tot)*100}%"></div>
+          <div class="pbar-seg run" style="width:${(cnt.running/tot)*100}%"></div>
+          <div class="pbar-seg skip" style="width:${(cnt.skipped_human/tot)*100}%"></div>
+          <div class="pbar-seg blk" style="width:${((cnt.blocked+cnt.failed)/tot)*100}%"></div>
+        </div>
+        <div class="steps">${stepsHtml}</div>
+      </div>`;
+    }).join('');
+  }
+
+  function renderJobs(el, jobs) {
+    const finishedCount = jobs.filter(j => j.status !== 'running').length;
+    const toolbar = jobs.length ? `
+      <div class="row" style="margin-bottom:7px;">
+        <span class="sub" style="margin:0;">共 ${jobs.length} 条记录</span>
+        ${finishedCount > 0 ? `<button id="cleanupJobsBtn" class="btn sm">清理已结束任务 (${finishedCount})</button>` : ''}
+      </div>` : '';
+
+    if (!jobs.length) {
+      el.innerHTML = `<div class="empty"><div style="font-weight:600;margin-bottom:4px;">暂无 Codex 任务记录</div><div>派发实验执行、独立复查、论文绘图或盲审任务后，这里会实时追踪供应商路由、Token 消耗与命令流。</div></div>`;
+      return;
+    }
+
+    el.innerHTML = toolbar + jobs.map(j => {
+      const fo = j.failover_history?.length ? j.failover_history[j.failover_history.length - 1] : null;
+      const provBadge = fo
+        ? `<span class="pill failover" title="${esc(fo.label)}">⚡ ${esc(fo.from_provider)}→${esc(fo.to_provider)}</span>`
+        : (j.provider_name ? `<span class="pill prov">${esc(j.provider_name)}</span>` : '');
+      const tokStr = fmtTokens(j.usage);
+
+      const staleWarnThreshold = Math.max(900, Math.round(((overview?.config?.staleWarnMin ?? 30) * 60) / 2));
+      const stalePill = (j.status === 'running' && (j.stale_sec || 0) >= staleWarnThreshold)
+        ? `<span class="pill failover" title="该任务长时间无新事件，建议点开检查日志确认是否卡死">⚠️ 静默 ${fmtDur(j.stale_sec)}</span>`
+        : '';
+      const tmuxPill = j.remote_sessions?.length
+        ? `<span class="pill sandbox">🖥️ tmux:${esc(j.remote_sessions[j.remote_sessions.length - 1].session)}</span>`
+        : '';
+
+      return `<div class="card clickable" data-open-job="${esc(j.job_id)}">
+        <div class="row">
+          <div class="title">${esc(j.title)}</div>
+          <div style="display:flex;gap:5px;align-items:center;">
+            ${stalePill}
+            <span class="pill ${esc(j.status)}">${esc(STATUS_TEXT[j.status] || j.status)}</span>
+            ${j.status !== 'running' ? `<button class="btn sm" data-del-job="${esc(j.job_id)}" title="删除此条记录">×</button>` : ''}
+          </div>
+        </div>
+        <div class="row" style="margin-top:5px;flex-wrap:wrap;">
+          <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;">
+            <span class="pill mode">${esc(MODE_TEXT[j.mode] || j.mode)}</span>
+            ${provBadge}
+            <span class="pill sandbox">${esc(j.model || '-')}</span>
+            <span class="pill sandbox">${esc(j.sandbox)}</span>
+            ${tmuxPill}
+            ${j.artifacts_count > 0 ? `<span class="pill done">🖼️ ${j.artifacts_count}产物</span>` : ''}
+            ${j.local_changes_count > 0 ? `<span class="pill sandbox">📝 ${j.local_changes_count}改动</span>` : ''}
+          </div>
+          <span class="sub" style="margin:0;">⏱ ${fmtDur(j.elapsed_sec)} · 命令 ${j.command_count}</span>
+        </div>
+        ${tokStr ? `<div class="sub" style="font-family:var(--mono);">🪙 ${esc(tokStr)}</div>` : ''}
+        <div class="sub">${esc(j.last_activity || j.cwd)}</div>
+        ${j.blocker_reason ? `<div class="sub" style="color:var(--red);">🚧 ${esc(j.blocker_reason)}</div>` : ''}
+      </div>`;
+    }).join('');
+  }
+
+  function renderDecisions(el, decisions) {
+    if (!decisions.length) {
+      el.innerHTML = `<div class="empty"><div style="font-weight:600;margin-bottom:4px;">当前没有待人工拍板的事项 🎉</div><div>长实验遇到 Antigravity 无法独自决定的关键问题时，会自动跳过该步并汇总到这里。</div></div>`;
+      return;
+    }
+    el.innerHTML = decisions.map((d, i) => {
+      const opts = (d.options || []).map(o => `<li>${esc(o)}</li>`).join('');
+      return `<div class="card" style="border-color:rgba(245,158,11,0.35);">
+        <div class="row">
+          <div class="title">⏭️ ${esc(d.step_id)} · ${esc(d.step_title)}</div>
+          <span class="pill skipped_human">待人工决策</span>
+        </div>
+        <div class="sub">所属计划：${esc(d.plan_title)}</div>
+        <div style="margin-top:7px;white-space:pre-wrap;">${esc(d.question)}</div>
+        ${opts ? `<ul style="margin:6px 0 6px 18px;padding:0;color:var(--muted);">${opts}</ul>` : ''}
+        <div style="display:flex;gap:6px;margin-top:8px;">
+          <button class="btn active" data-copy-dec="${i}">复制回复模板给 Antigravity</button>
+          ${d.job_id ? `<button class="btn" data-open-job="${esc(d.job_id)}">查看阻塞日志</button>` : ''}
+        </div>
+      </div>`;
+    }).join('');
+  }
+
+  function renderSettings(el) {
+    const r = overview.routing || {}, cfg = overview.config || {};
+    const allProvs = r.all_providers || [];
+    const availModels = r.available_models || [];
+    if (!draftFallbacks) draftFallbacks = (r.fallbacks || []).map(f => f.id);
+
+    const primaryOpts = [
+      `<option value="active" ${cfg.primaryProviderId === 'active' || !cfg.primaryProviderId ? 'selected' : ''}>跟随 cc-switch 当前主账号 (${esc(allProvs.find(p => p.is_current)?.name || '默认')})</option>`,
+      ...allProvs.map(p => `<option value="${esc(p.id)}" ${cfg.primaryProviderId === p.id ? 'selected' : ''}>固定主账号：${esc(p.name)} (${p.is_official ? '官方' : '中转'})</option>`),
+    ].join('');
+
+    const curPrimaryId = cfg.primaryProviderId && cfg.primaryProviderId !== 'active'
+      ? cfg.primaryProviderId : (allProvs.find(p => p.is_current)?.id || '');
+    const nonPrimary = allProvs.filter(p => p.id !== curPrimaryId);
+    const orderedCandidates = [
+      ...draftFallbacks.map(id => nonPrimary.find(p => p.id === id)).filter(Boolean),
+      ...nonPrimary.filter(p => !draftFallbacks.includes(p.id)),
+    ];
+
+    const fallbackHtml = orderedCandidates.length ? orderedCandidates.map((p, idx) => {
+      const enabled = draftFallbacks.includes(p.id);
+      const cdStr = p.cooldown ? `冷却 ${Math.ceil(p.cooldown.remaining_sec / 60)}m` : (p.ready ? '就绪' : '缺 Key');
+      return `<div class="prov-item">
+        <div style="display:flex;align-items:center;gap:7px;min-width:0;">
+          <input type="checkbox" data-fb-toggle="${esc(p.id)}" ${enabled ? 'checked' : ''} />
+          <div style="min-width:0;">
+            <div style="font-weight:600;font-size:12px;">${esc(p.name)} <span class="pill ${p.cooldown ? 'failover' : (p.ready ? 'prov' : 'blocked')}">${esc(cdStr)}</span></div>
+            <div class="sub" style="margin:0;">${esc(p.base_url || '-')} · 成功 ${p.stats?.ok || 0} / 失败 ${p.stats?.fail || 0}</div>
+          </div>
+        </div>
+        ${enabled ? `<div style="display:flex;gap:3px;">
+          <button class="btn sm" data-fb-move="${esc(p.id)}" data-dir="-1" ${idx === 0 ? 'disabled' : ''}>↑</button>
+          <button class="btn sm" data-fb-move="${esc(p.id)}" data-dir="1">↓</button>
+        </div>` : ''}
+      </div>`;
+    }).join('') : '<div class="sub">未在 ~/.cc-switch/cc-switch.db 中发现其他备用供应商。</div>';
+
+    const fbModelOpts = [
+      `<option value="" ${!cfg.fallbackModel ? 'selected' : ''}>不设置（仅切换供应商，绝不换模型）</option>`,
+      ...availModels.map(m => `<option value="${esc(m.slug)}" ${cfg.fallbackModel === m.slug ? 'selected' : ''}>${esc(m.slug)} (${esc(m.display_name)})</option>`),
+    ].join('');
+
+    const effOptions = (cur) => ['inherit', 'low', 'medium', 'high', 'xhigh', 'ultra', 'max']
+      .map(v => `<option value="${v}" ${cur === v ? 'selected' : ''}>${v === 'inherit' ? 'inherit（继承 config.toml，推荐）' : v}</option>`).join('');
+
+    const preflightHtml = preflightResult ? `<div style="margin-top:8px;">${(preflightResult.checks || []).map(c => `<div class="check-row"><span>${c.ok ? '✅' : '⚠️'}</span><div><strong>${esc(c.name)}</strong>：${esc(c.detail)}</div></div>`).join('')}</div>` : '';
+
+    el.innerHTML = `
+      <div class="card">
+        <div class="title" style="margin-bottom:8px;">⚡ 供应商自动容灾与低额度切源</div>
+        <div class="form-row">
+          <label style="display:flex;align-items:center;gap:6px;color:var(--text);">
+            <input type="checkbox" id="cfgFailover" ${cfg.failoverEnabled !== false ? 'checked' : ''} />
+            开启高负载 / 额度耗尽自动切换备用供应商（优先保持同一模型）
+          </label>
+          <label style="display:flex;align-items:center;gap:6px;color:var(--text);">
+            <input type="checkbox" id="cfgMidTask" ${cfg.midTaskFailoverEnabled !== false ? 'checked' : ''} />
+            任务干到一半中断时，自动打包已执行命令/文件进度交接给备用源继续
+          </label>
+        </div>
+        <div class="form-row">
+          <label>主供应商 A（优先消耗额度）</label>
+          <select id="cfgPrimary">${primaryOpts}</select>
+        </div>
+        <div class="form-row">
+          <label>备用供应商 B 队列（cc-switch 只读同步，按顺序重试）</label>
+          <div>${fallbackHtml}</div>
+        </div>
+        <div class="form-grid">
+          <div class="form-row">
+            <label>A 5h剩余 ≤ (%) 提前直走 B</label>
+            <input type="number" id="cfgRes5h" min="0" max="50" value="${esc(cfg.quotaReservePrimaryPct ?? 10)}" />
+          </div>
+          <div class="form-row">
+            <label>A 每周剩余 ≤ (%) 提前直走 B</label>
+            <input type="number" id="cfgResWk" min="0" max="50" value="${esc(cfg.quotaReserveWeeklyPct ?? 5)}" />
+          </div>
+        </div>
+        <div class="form-grid">
+          <div class="form-row">
+            <label>高负载短冷却（分钟）</label>
+            <input type="number" id="cfgCapCd" min="1" max="120" value="${esc(cfg.capacityCooldownMin ?? 3)}" />
+          </div>
+          <div class="form-row">
+            <label>额度耗尽冷却（分钟）</label>
+            <input type="number" id="cfgQuotaCd" min="5" max="720" value="${esc(cfg.quotaCooldownMin ?? 60)}" />
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="title" style="margin-bottom:8px;">🔄 全源受限时的无感自动切备用模型（默认开启）</div>
+        <div class="form-row">
+          <label style="display:flex;align-items:center;gap:6px;color:var(--text);">
+            <input type="checkbox" id="cfgAutoFbModel" ${cfg.autoFallbackModelOnExhausted !== false ? 'checked' : ''} />
+            当所有供应商对原模型均高负载/限额/不支持时，自动无感切至备用模型队列接力续跑（不改默认模型）
+          </label>
+        </div>
+        <div class="form-row">
+          <label>备用模型顺位队列（逗号分隔，自动跳过当前模型，按顺序无感接力）</label>
+          <input type="text" id="cfgFbModels" placeholder="gpt-6.2-sol, gpt-6.2-astra, gpt-6-sol" value="${esc((r.fallback_models || ['gpt-6.2-sol', 'gpt-6.2-astra', 'gpt-6-sol']).join(', '))}" />
+          <div class="sub" style="margin:0;">可用模型参考：${esc(availModels.slice(0, 8).map(m => m.slug).join(', '))}</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="title" style="margin-bottom:8px;">🎛️ Codex 默认执行参数</div>
+        <div class="form-row">
+          <label>默认模型（留空 = 自动继承 config.toml：${esc(r.live_toml?.model || '未设置')}）</label>
+          <input type="text" id="cfgModel" placeholder="留空自动继承" value="${esc(cfg.defaultModel || '')}" />
+        </div>
+        <div class="form-grid">
+          <div class="form-row">
+            <label>实验/绘图推理强度</label>
+            <select id="cfgDefEff">${effOptions(cfg.defaultEffort || 'inherit')}</select>
+          </div>
+          <div class="form-row">
+            <label>复查/盲审推理强度</label>
+            <select id="cfgRevEff">${effOptions(cfg.reviewEffort || 'inherit')}</select>
+          </div>
+        </div>
+        <div class="form-row">
+          <label>默认本地沙箱模式</label>
+          <select id="cfgSandbox">
+            <option value="workspace-write" ${(cfg.defaultSandbox || 'workspace-write') === 'workspace-write' ? 'selected' : ''}>workspace-write（本地严格限授权目录 + 允许远程联网）</option>
+            <option value="remote-ssh" ${cfg.defaultSandbox === 'remote-ssh' ? 'selected' : ''}>remote-ssh（仅当 Windows 沙箱拦截 .ssh 密钥时使用）</option>
+          </select>
+        </div>
+        <div class="form-grid">
+          <div class="form-row">
+            <label>长任务静默告警阈值（分钟，0=关闭）</label>
+            <input type="number" id="cfgStaleWarn" min="0" max="240" value="${esc(cfg.staleWarnMin ?? 30)}" />
+          </div>
+          <div class="form-row" style="justify-content:center;">
+            <label style="display:flex;align-items:center;gap:6px;color:var(--text);margin-top:14px;">
+              <input type="checkbox" id="cfgLocalAudit" ${cfg.enableLocalChangeAudit !== false ? 'checked' : ''} />
+              任务后自动审计本地授权目录变动
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="title" style="margin-bottom:8px;">🌐 免 TUN 独立代理（可选，留空为直连）</div>
+        <div class="form-row">
+          <label>本机代理地址（留空 = 直连；如 Clash Verge 混合端口 http://127.0.0.1:7897）</label>
+          <input type="text" id="cfgProxyUrl" placeholder="例如 http://127.0.0.1:7897（留空直连）" value="${esc(cfg.proxyUrl ?? '')}" />
+        </div>
+        <div class="form-row">
+          <label>直连绕过列表（NO_PROXY，逗号分隔，可填入中转站与服务器域名）</label>
+          <input type="text" id="cfgProxyBypass" placeholder="localhost,127.0.0.1,::1" value="${esc(cfg.proxyBypass ?? 'localhost,127.0.0.1,::1')}" />
+        </div>
+        <div class="form-row">
+          <label style="display:flex;align-items:center;gap:6px;color:var(--text);">
+            <input type="checkbox" id="cfgProxyOfficialOnly" ${cfg.proxyOnlyForOfficial !== false ? 'checked' : ''} />
+            仅对官方主账号 A 走代理（中转站 B 与远程 SSH 自动直连不绕路）
+          </label>
+          <label style="display:flex;align-items:center;gap:6px;color:var(--text);">
+            <input type="checkbox" id="cfgProxyHttp1" ${cfg.proxyForceHttp1 ? 'checked' : ''} />
+            强制 HTTP/1.1（GODEBUG=http2client=0，仅在代理节点频繁断流时开启）
+          </label>
+        </div>
+        <div style="display:flex;gap:8px;margin-top:6px;">
+          <button id="saveCfgBtn" class="btn active">保存全部设置</button>
+          <button id="resetAllCdBtn" class="btn">清空所有冷却</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="title" style="margin-bottom:6px;">🩺 Windows 沙箱与 SSH 连通性预检</div>
+        <div class="form-row">
+          <label>待检测本地工作区目录（可选）</label>
+          <div style="display:flex;gap:6px;">
+            <input type="text" id="pfWorkspace" placeholder="例如 D:\\Projects\\my-research" value="${esc(currentWorkspace ? currentWorkspace.replace(/^file:\/\/\/?/i, '') : '')}" />
+            <button id="runPreflightBtn" class="btn active" style="white-space:nowrap;">运行预检</button>
+          </div>
+        </div>
+        ${preflightHtml}
+      </div>
+    `;
+  }
+
+  function renderJobDetail(el, detail) {
+    const j = detail.job;
+    const events = detail.events || [];
+    const allProvs = overview?.routing?.all_providers || [];
+    const availModels = overview?.routing?.available_models || [];
+
+    const lastEv = events.length ? events[events.length - 1] : null;
+    const sig = [
+      j.job_id,
+      j.status,
+      j.elapsed_sec,
+      j.stale_sec || 0,
+      j.provider_name || '',
+      j.model || '',
+      j.effort || '',
+      j.command_count || 0,
+      j.session_id || '',
+      j.error || '',
+      (j.failover_history || []).length,
+      (j.remote_sessions || []).length,
+      (j.artifacts || []).length,
+      (j.local_changes || []).length,
+      (j.result_text || '').length,
+      events.length,
+      compactEventStream ? 'compact' : 'all',
+      lastEv ? (lastEv.ts || '') + ':' + (lastEv.kind || '') : '',
+      j.usage ? `${j.usage.input_tokens || 0}/${j.usage.cached_input_tokens || 0}/${j.usage.output_tokens || 0}` : '',
+    ].join('|');
+
+    if (renderedDetailJobId === j.job_id && renderedDetailSig === sig) {
+      return;
+    }
+
+    // Snapshot scroll positions before updating DOM so scrollbars never jump back to top
+    const sameJob = renderedDetailJobId === j.job_id;
+    const winScrollY = sameJob ? (window.scrollY || document.documentElement.scrollTop || 0) : 0;
+    const prevChangesEl = sameJob ? el.querySelector('.change-list') : null;
+    const prevLogEl = sameJob ? el.querySelector('.log-box') : null;
+    const prevResultEl = sameJob ? el.querySelector('.result-box') : null;
+    const prevChangesScroll = prevChangesEl ? prevChangesEl.scrollTop : null;
+    const prevLogScroll = prevLogEl ? prevLogEl.scrollTop : null;
+    const prevLogHeight = prevLogEl ? prevLogEl.scrollHeight : 0;
+    const prevResultScroll = prevResultEl ? prevResultEl.scrollTop : null;
+
+    // Show newest events at the top; filter out shell commands/file reads when compactEventStream is enabled
+    const visibleEvents = compactEventStream
+      ? events.filter(ev => COMPACT_EVENT_KINDS.has(ev.kind))
+      : events;
+    const orderedEvents = [...visibleEvents].reverse();
+    const evHtml = orderedEvents.length ? orderedEvents.map(ev => {
+      let body = '';
+      if (ev.kind === 'cmd_start') body = `<span class="ev-cmd">$ ${esc(ev.command)}</span>`;
+      else if (ev.kind === 'cmd_done') body = `<span class="ev-cmd">✓ exit ${esc(ev.exit_code)}</span> ${esc((ev.output_tail || '').slice(-220))}`;
+      else if (ev.kind === 'failover') body = `<span class="ev-fo">${esc(ev.text)}</span>`;
+      else if (ev.kind === 'error' || ev.kind === 'stderr') body = `<span class="ev-err">${esc(ev.text)}</span>`;
+      else if (ev.kind === 'file_change') body = `<span style="color:var(--green);">文件变更: ${esc((ev.changes || []).join(', '))}</span>`;
+      else body = `<span class="ev-msg">${esc(ev.text || ev.kind)}</span>`;
+      return `<div class="ev"><span class="ev-ts">${fmtTime(ev.ts)} </span>${body}</div>`;
+    }).join('') : (
+      compactEventStream && events.length > 0
+        ? `<div class="sub">暂无文字进度汇报（已隐藏 ${events.length} 条命令/读取日志，点击右侧按钮可展开全部）</div>`
+        : '<div class="sub">等待 Codex 输出事件...</div>'
+    );
+
+    const foHtml = (j.failover_history?.length)
+      ? `<div class="meta-line" style="color:var(--amber);"><span class="meta-k">⚡ 容灾切换:</span> ${j.failover_history.map(f => `${esc(f.from_provider)}→${esc(f.to_provider)} (${esc(f.label)}，模型 ${esc(f.to_model || f.model)})`).join(' ; ')}</div>`
+      : '';
+    const tokStr = fmtTokens(j.usage);
+
+    const handoffBoxHtml = j.status !== 'running' ? `
+      <div class="handoff-box">
+        <div class="title" style="margin-bottom:6px;">🔄 断点续跑未完成任务（自动携带已执行的命令与文件现场）</div>
+        <div class="form-grid">
+          <div class="form-row" style="margin-bottom:6px;">
+            <label>目标供应商</label>
+            <select id="hoProvider">
+              <option value="auto">自动容灾 (优先 A → 备用 B)</option>
+              ${allProvs.map(p => `<option value="${esc(p.id)}">${esc(p.name)} (${p.is_official ? '官方' : '中转'})</option>`).join('')}
+            </select>
+          </div>
+          <div class="form-row" style="margin-bottom:6px;">
+            <label>临时指定模型（不改默认配置）</label>
+            <select id="hoModel">
+              <option value="">保持原模型 (${esc(j.model)})</option>
+              ${availModels.map(m => `<option value="${esc(m.slug)}">${esc(m.slug)} (${esc(m.display_name)})</option>`).join('')}
+            </select>
+          </div>
+        </div>
+        <div style="display:flex;gap:6px;">
+          <input type="text" id="hoExtra" placeholder="可选补充指示（例如：接着未完成的步骤继续）" />
+          <button id="runHandoffBtn" class="btn active" style="white-space:nowrap;">断点续跑</button>
+        </div>
+      </div>` : '';
+
+    const galleryHtml = (j.artifacts?.length) ? `
+      <div class="sec-title">🖼️ 生成/更新的图表与矢量 PDF 产物（${j.artifacts.length} 个）</div>
+      <div class="gallery">
+        ${j.artifacts.map((a, idx) => {
+          const isPdf = a.ext === '.pdf' || a.is_image === false;
+          const url = artifactUrl(j.job_id, idx);
+          const latexSnippet = `\\includegraphics[width=\\linewidth]{${a.rel_path}}`;
+          const kb = a.size ? (a.size >= 1024 * 1024 ? (a.size / (1024 * 1024)).toFixed(1) + 'MB' : Math.max(1, Math.round(a.size / 1024)) + 'KB') : '';
+          return `<div class="thumb">
+            ${isPdf
+              ? `<a class="thumb-pdf" href="${esc(url)}" target="_blank" rel="noopener"><span>📄 矢量 PDF</span><span style="font-size:10px;color:var(--muted);">${esc(kb)}</span></a>`
+              : `<img src="${esc(url)}" alt="${esc(a.name)}" loading="lazy" data-zoom-src="${esc(url)}" data-zoom-cap="${esc(a.rel_path)}" />`
+            }
+            <div class="thumb-cap" title="${esc(a.rel_path)}">${esc(a.rel_path)}</div>
+            <div class="thumb-acts">
+              <button class="btn sm" style="flex:1;" data-copy-text="${esc(a.rel_path)}" data-copy-label="路径">路径</button>
+              <button class="btn sm" style="flex:1;" data-copy-text="${esc(latexSnippet)}" data-copy-label="LaTeX 代码">LaTeX</button>
+            </div>
+          </div>`;
+        }).join('')}
+      </div>` : '';
+
+    const localChangesHtml = (j.local_changes?.length) ? `
+      <div class="sec-title">📝 本地授权目录文件变动审计（${j.local_changes.length} 项）</div>
+      <div class="change-list">
+        ${j.local_changes.map(c => `
+          <div class="change-row">
+            <span class="${c.kind === 'added' ? 'change-add' : 'change-mod'}">${c.kind === 'added' ? '+' : '~'} ${esc(c.rel_path)}</span>
+            <span style="color:var(--muted);">${c.size ? Math.max(1, Math.round(c.size / 1024)) + 'KB' : '0B'}</span>
+          </div>
+        `).join('')}
+      </div>` : '';
+
+    const remoteSessionsHtml = (j.remote_sessions?.length) ? `
+      <div class="meta-line">
+        <span class="meta-k">远程 tmux:</span>
+        ${j.remote_sessions.map(rs => `<span class="pill sandbox">${esc(rs.session)}${rs.log ? ` (${esc(rs.log)})` : ''}</span> <button class="btn sm" data-copy-text="tmux attach -t ${esc(rs.session)}" data-copy-label="tmux attach 命令">复制 attach</button>`).join(' ')}
+      </div>` : (j.parsed_outcome?.tmux_session ? `<div class="meta-line"><span class="meta-k">远程 tmux:</span> ${esc(j.parsed_outcome.tmux_session)} ${j.parsed_outcome.remote_log ? `(${esc(j.parsed_outcome.remote_log)})` : ''}</div>` : '');
+
+    el.innerHTML = `
+      <div class="row" style="margin-bottom:8px;">
+        <button id="backBtn" class="btn">← 返回列表</button>
+        <div style="display:flex;gap:6px;align-items:center;">
+          ${j.status === 'running' && j.stale_sec >= 60 ? `<span class="pill ${j.stale_sec >= 900 ? 'failover' : 'sandbox'}">距上次活动 ${fmtDur(j.stale_sec)}</span>` : ''}
+          <span class="pill ${esc(j.status)}">${esc(STATUS_TEXT[j.status] || j.status)} · ${fmtDur(j.elapsed_sec)}</span>
+          ${j.status === 'running' ? `<button id="cancelJobBtn" class="btn danger">中止任务</button>` : ''}
+        </div>
+      </div>
+      ${handoffBoxHtml}
+      <div class="card">
+        <div class="title" style="margin-bottom:6px;">${esc(j.title)}</div>
+        <div class="meta-box">
+          <div class="meta-line"><span class="meta-k">任务 ID:</span> ${esc(j.job_id)}${j.handoff_from_job_id ? ` (续跑自 ${esc(j.handoff_from_job_id)})` : ''}</div>
+          <div class="meta-line"><span class="meta-k">供应商/模型:</span> ${esc(j.provider_name || '-')} · ${esc(j.model)} · effort=${esc(j.effort)}</div>
+          ${foHtml}
+          <div class="meta-line"><span class="meta-k">模式/沙箱:</span> ${esc(MODE_TEXT[j.mode] || j.mode)} / ${esc(j.sandbox)}</div>
+          <div class="meta-line"><span class="meta-k">本地授权目录:</span> ${esc(j.cwd)}${j.add_dirs?.length ? ' + ' + esc(j.add_dirs.join(', ')) : ''}</div>
+          ${j.remote_target ? `<div class="meta-line"><span class="meta-k">远程服务器:</span> ${esc(j.remote_target)}</div>` : ''}
+          ${remoteSessionsHtml}
+          ${tokStr ? `<div class="meta-line"><span class="meta-k">Token 用量:</span> ${esc(tokStr)}</div>` : ''}
+          ${j.session_id ? `<div class="meta-line"><span class="meta-k">Session:</span> ${esc(j.session_id)}</div>` : ''}
+        </div>
+        ${j.error ? `<div class="sub" style="color:var(--red);margin-bottom:6px;">错误：${esc(j.error)}</div>` : ''}
+        ${galleryHtml}
+        ${localChangesHtml}
+        <div class="row" style="margin:10px 0 5px;">
+          <div class="sec-title" style="margin:0;">实时活动流（最新在前 · ${compactEventStream ? `仅汇报 ${orderedEvents.length}/${events.length}` : `全部 ${events.length}`} 条）</div>
+          <button id="toggleEventFilterBtn" class="btn sm ${compactEventStream ? 'active' : ''}" title="开启后只显示 Codex 进度汇报及容灾/异常提示，隐藏底层命令与文件读写">${compactEventStream ? '仅看汇报：开' : '仅看汇报：关'}</button>
+        </div>
+        <div class="log-box">${evHtml}</div>
+        ${j.result_text ? `<div class="sec-title">Codex 最终报告</div><div class="result-box">${esc(j.result_text)}</div>` : ''}
+      </div>
+    `;
+
+    renderedDetailJobId = j.job_id;
+    renderedDetailSig = sig;
+    deferredDetailRender = false;
+
+    if (sameJob) {
+      const nextChangesEl = el.querySelector('.change-list');
+      const nextLogEl = el.querySelector('.log-box');
+      const nextResultEl = el.querySelector('.result-box');
+      if (nextChangesEl && prevChangesScroll !== null) nextChangesEl.scrollTop = prevChangesScroll;
+      if (nextResultEl && prevResultScroll !== null) nextResultEl.scrollTop = prevResultScroll;
+      if (nextLogEl && prevLogScroll !== null) {
+        if (prevLogScroll > 0) {
+          const delta = Math.max(0, nextLogEl.scrollHeight - prevLogHeight);
+          nextLogEl.scrollTop = prevLogScroll + delta;
+        } else {
+          nextLogEl.scrollTop = 0;
+        }
+      }
+      if (winScrollY > 0) window.scrollTo(0, winScrollY);
+    }
+  }
+
+  async function openJob(jobId) {
+    selectedJobId = jobId;
+    renderedDetailJobId = null;
+    renderedDetailSig = '';
+    deferredDetailRender = false;
+    handoffEditing = false;
+    const res = await apiGet(`/api/job?id=${encodeURIComponent(jobId)}&tail=300`);
+    if (res && res.ok) { selectedJobDetail = res; render(); }
+  }
+
+  async function refresh() {
+    try {
+      const qs = `scope=${encodeURIComponent(scope)}${currentWorkspace ? `&workspace=${encodeURIComponent(currentWorkspace)}` : ''}`;
+      const res = await apiGet(`/api/overview?${qs}`);
+      if (res && res.ok) {
+        overview = res;
+        if (selectedJobId && !handoffEditing) {
+          const det = await apiGet(`/api/job?id=${encodeURIComponent(selectedJobId)}&tail=300`);
+          if (det && det.ok) selectedJobDetail = det;
+        }
+        render();
+      }
+    } catch { /* ignore */ }
+  }
+
+  window.addEventListener('pointerdown', () => { isPointerDown = true; }, true);
+  const onPointerEnd = () => {
+    if (!isPointerDown) return;
+    isPointerDown = false;
+    if (deferredDetailRender && selectedJobId && selectedJobDetail && !handoffEditing && !hasActiveSelectionInMain()) {
+      deferredDetailRender = false;
+      renderJobDetail(document.getElementById('main'), selectedJobDetail);
+    }
+  };
+  window.addEventListener('pointerup', onPointerEnd, true);
+  window.addEventListener('pointercancel', onPointerEnd, true);
+
+  document.getElementById('tabsBar').addEventListener('click', (e) => {
+    const btn = e.target.closest('.tab');
+    if (!btn) return;
+    selectedJobId = null; selectedJobDetail = null; renderedDetailJobId = null; renderedDetailSig = ''; deferredDetailRender = false; settingsRendered = false; draftFallbacks = null; handoffEditing = false;
+    activeTab = btn.dataset.tab;
+    document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t === btn));
+    render();
+  });
+
+  document.getElementById('scopeBtn').addEventListener('click', () => { scope = scope === 'all' ? 'workspace' : 'all'; refresh(); });
+  document.getElementById('refreshBtn').addEventListener('click', () => { settingsRendered = false; handoffEditing = false; refresh(); });
+
+  document.getElementById('routeBar').addEventListener('click', async (e) => {
+    if (e.target.id === 'resetCdTop') {
+      await apiPost('/api/cooldown/reset', {});
+      showToast('已重置冷却，下个任务将优先消耗主账号 A');
+      settingsRendered = false;
+      await refresh();
+    }
+  });
+
+  const markHandoffEditing = (e) => {
+    if (e.target && e.target.id && e.target.id.startsWith('ho')) handoffEditing = true;
+  };
+  document.getElementById('main').addEventListener('focusin', markHandoffEditing);
+  document.getElementById('main').addEventListener('mousedown', markHandoffEditing);
+  document.getElementById('main').addEventListener('input', markHandoffEditing);
+
+  document.getElementById('main').addEventListener('change', (e) => {
+    if (e.target.dataset.fbToggle) {
+      const pid = e.target.dataset.fbToggle;
+      if (!draftFallbacks) draftFallbacks = (overview?.routing?.fallbacks || []).map(f => f.id);
+      if (e.target.checked && !draftFallbacks.includes(pid)) draftFallbacks.push(pid);
+      if (!e.target.checked) draftFallbacks = draftFallbacks.filter(id => id !== pid);
+      renderSettings(document.getElementById('main'));
+    }
+  });
+
+  document.getElementById('main').addEventListener('click', async (e) => {
+    if (e.target.id === 'backBtn') { selectedJobId = null; selectedJobDetail = null; handoffEditing = false; render(); return; }
+    if (e.target.id === 'toggleEventFilterBtn') {
+      compactEventStream = !compactEventStream;
+      try { window.localStorage.setItem('codex_lab_compact_events', compactEventStream ? '1' : '0'); } catch { /* ignore */ }
+      if (selectedJobId && selectedJobDetail) renderJobDetail(document.getElementById('main'), selectedJobDetail);
+      return;
+    }
+    if (e.target.id === 'cancelJobBtn' && selectedJobId) {
+      const res = await apiPost('/api/job/cancel', { job_id: selectedJobId });
+      showToast(res.canceled ? '已发送中止指令' : (res.reason || '操作失败'));
+      await refresh(); return;
+    }
+    if (e.target.id === 'runHandoffBtn' && selectedJobId) {
+      const prov = document.getElementById('hoProvider')?.value || 'auto';
+      const mod = document.getElementById('hoModel')?.value || '';
+      const extra = document.getElementById('hoExtra')?.value?.trim() || '';
+      const res = await apiPost('/api/job/handoff', { job_id: selectedJobId, provider: prov, model: mod, extra_instructions: extra });
+      if (res && res.ok && res.job) {
+        handoffEditing = false;
+        showToast(`已启动断点续跑 (${res.job.provider_name} / ${res.job.model})`);
+        await openJob(res.job.job_id);
+      } else {
+        showToast(res?.error || '断点续跑启动失败');
+      }
+      return;
+    }
+    if (e.target.id === 'cleanupJobsBtn') {
+      const res = await apiPost('/api/jobs/cleanup', {});
+      showToast(`已清理 ${res.deleted || 0} 条已结束任务`);
+      await refresh(); return;
+    }
+    if (e.target.dataset.delJob) {
+      e.stopPropagation();
+      const res = await apiPost('/api/job/delete', { job_id: e.target.dataset.delJob });
+      showToast(res.ok ? '已删除任务记录' : (res.error || '删除失败'));
+      await refresh(); return;
+    }
+    if (e.target.dataset.delPlan) {
+      e.stopPropagation();
+      const res = await apiPost('/api/plan/delete', { plan_id: e.target.dataset.delPlan });
+      showToast(res.ok ? '已删除计划记录' : (res.error || '删除失败'));
+      await refresh(); return;
+    }
+    if (e.target.dataset.fbMove) {
+      const pid = e.target.dataset.fbMove, dir = Number(e.target.dataset.dir);
+      if (!draftFallbacks) draftFallbacks = (overview?.routing?.fallbacks || []).map(f => f.id);
+      const i = draftFallbacks.indexOf(pid), j = i + dir;
+      if (i >= 0 && j >= 0 && j < draftFallbacks.length) {
+        [draftFallbacks[i], draftFallbacks[j]] = [draftFallbacks[j], draftFallbacks[i]];
+        renderSettings(document.getElementById('main'));
+      }
+      return;
+    }
+    if (e.target.id === 'saveCfgBtn') {
+      const payload = {
+        failoverEnabled: document.getElementById('cfgFailover').checked,
+        midTaskFailoverEnabled: document.getElementById('cfgMidTask').checked,
+        primaryProviderId: document.getElementById('cfgPrimary').value,
+        fallbackProviderIds: draftFallbacks || [],
+        quotaReservePrimaryPct: Math.max(0, Math.min(50, Number(document.getElementById('cfgRes5h').value || 0))),
+        quotaReserveWeeklyPct: Math.max(0, Math.min(50, Number(document.getElementById('cfgResWk').value || 0))),
+        capacityCooldownMin: Math.max(1, Number(document.getElementById('cfgCapCd').value || 3)),
+        quotaCooldownMin: Math.max(5, Number(document.getElementById('cfgQuotaCd').value || 60)),
+        autoFallbackModelOnExhausted: document.getElementById('cfgAutoFbModel').checked,
+        fallbackModels: document.getElementById('cfgFbModels').value.split(/[,，\s]+/).map(s => s.trim()).filter(Boolean),
+        fallbackModel: document.getElementById('cfgFbModels').value.split(/[,，\s]+/).map(s => s.trim()).filter(Boolean)[0] || '',
+        defaultModel: document.getElementById('cfgModel').value.trim(),
+        defaultEffort: document.getElementById('cfgDefEff').value,
+        reviewEffort: document.getElementById('cfgRevEff').value,
+        defaultSandbox: document.getElementById('cfgSandbox').value,
+        staleWarnMin: Math.max(0, Math.min(240, Number(document.getElementById('cfgStaleWarn').value || 0))),
+        enableLocalChangeAudit: document.getElementById('cfgLocalAudit').checked,
+        proxyUrl: document.getElementById('cfgProxyUrl').value.trim(),
+        proxyBypass: document.getElementById('cfgProxyBypass').value.trim(),
+        proxyOnlyForOfficial: document.getElementById('cfgProxyOfficialOnly').checked,
+        proxyForceHttp1: document.getElementById('cfgProxyHttp1').checked,
+      };
+      const res = await apiPost('/api/settings', payload);
+      settingsRendered = false; draftFallbacks = null;
+      showToast(res.ok ? '设置已保存并立即生效' : (res.error || '保存失败'));
+      await refresh(); return;
+    }
+    if (e.target.id === 'resetAllCdBtn') {
+      await apiPost('/api/cooldown/reset', {});
+      settingsRendered = false;
+      showToast('已清空所有冷却，下次任务将重新优先消耗主账号 A');
+      await refresh(); return;
+    }
+    if (e.target.id === 'runPreflightBtn') {
+      const ws = document.getElementById('pfWorkspace').value.trim();
+      preflightResult = await apiPost('/api/preflight', { workspace: ws });
+      renderSettings(document.getElementById('main'));
+      showToast('环境与沙箱预检完成'); return;
+    }
+    const copyTextBtn = e.target.closest('[data-copy-text]');
+    if (copyTextBtn) {
+      e.stopPropagation();
+      const txt = copyTextBtn.dataset.copyText || '';
+      const lbl = copyTextBtn.dataset.copyLabel || '内容';
+      try { await navigator.clipboard.writeText(txt); showToast('已复制 ' + lbl); } catch { showToast('复制失败，请手动复制'); }
+      return;
+    }
+    const thumb = e.target.closest('[data-zoom-src]');
+    if (thumb) {
+      document.getElementById('modalImg').src = thumb.dataset.zoomSrc;
+      document.getElementById('modalCap').textContent = thumb.dataset.zoomCap;
+      document.getElementById('imgModal').classList.add('open'); return;
+    }
+    const openEl = e.target.closest('[data-open-job]');
+    if (openEl) { await openJob(openEl.dataset.openJob); return; }
+    const copyEl = e.target.closest('[data-copy-dec]');
+    if (copyEl && overview?.decisions) {
+      const d = overview.decisions[Number(copyEl.dataset.copyDec)];
+      if (d) {
+        const text = `关于实验计划「${d.plan_title}」的步骤 ${d.step_id}（${d.step_title}），我的决策如下：\n[请在这里填写你的决定]\n请继续推进该步骤并更新实验计划。`;
+        try { await navigator.clipboard.writeText(text); showToast('已复制回复模板'); } catch { showToast('请手动回复处理 ' + d.step_id); }
+      }
+    }
+  });
+
+  document.getElementById('modalClose').addEventListener('click', () => document.getElementById('imgModal').classList.remove('open'));
+  document.getElementById('imgModal').addEventListener('click', (e) => { if (e.target.id === 'imgModal') document.getElementById('imgModal').classList.remove('open'); });
+
+  refresh();
+  setInterval(refresh, 2500);
+})();
+</script>
+</body>
+</html>
